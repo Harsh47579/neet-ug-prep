@@ -15,7 +15,10 @@ import {
   BookOpen, 
   Award,
   Database,
-  CheckCircle2
+  CheckCircle2,
+  Zap,
+  Stethoscope,
+  Play
 } from 'lucide-react';
 
 export const Navbar: React.FC = () => {
@@ -23,6 +26,12 @@ export const Navbar: React.FC = () => {
   const pathname = usePathname();
   const router = useRouter();
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [modesDropdownOpen, setModesDropdownOpen] = useState(false);
+
+  // If inside the mock exam hall (which is full-screen proctored), we can hide the navbar
+  if (pathname?.startsWith('/mock-test/') && pathname !== '/mock-test') {
+    return null;
+  }
 
   const handleLogout = async () => {
     await logout();
@@ -40,7 +49,7 @@ export const Navbar: React.FC = () => {
   };
 
   return (
-    <nav className="sticky top-0 z-50 backdrop-blur-md bg-white/90 dark:bg-neutral-900/90 border-b border-neutral-200 dark:border-neutral-800 transition-colors">
+    <nav className="sticky top-0 z-40 backdrop-blur-md bg-white/90 dark:bg-neutral-900/90 border-b border-neutral-200 dark:border-neutral-800 transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
           
@@ -58,38 +67,95 @@ export const Navbar: React.FC = () => {
                   </span>
                 </span>
                 <span className="text-xs text-neutral-500 dark:text-neutral-400 block">
-                  Ultra-Fast Performance Tracker
+                  Ultra-Fast Engine
                 </span>
               </div>
             </Link>
 
             {/* Navigation Links */}
             {user && (
-              <div className="hidden md:flex items-center ml-8 space-x-1">
+              <div className="hidden md:flex items-center ml-6 space-x-1">
                 {role === 'admin' && (
                   <Link
                     href="/admin"
-                    className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors flex items-center gap-1.5 ${
+                    className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors flex items-center gap-1.5 ${
                       pathname === '/admin'
                         ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-                        : 'text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                        : 'text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:white hover:bg-neutral-100 dark:hover:bg-neutral-800'
                     }`}
                   >
-                    <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                     Admin Leaderboard
                   </Link>
                 )}
+                
                 <Link
                   href="/dashboard"
-                  className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors flex items-center gap-1.5 ${
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors flex items-center gap-1.5 ${
                     pathname === '/dashboard'
                       ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-                      : 'text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                      : 'text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:white hover:bg-neutral-100 dark:hover:bg-neutral-800'
                   }`}
                 >
-                  <BookOpen className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  {role === 'admin' ? 'Student View' : 'Student Dashboard'}
+                  <BookOpen className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  {role === 'admin' ? 'Student View' : 'My Dashboard'}
                 </Link>
+
+                {/* Study & Exam Modes Dropdown */}
+                <div className="relative">
+                  <button
+                    onClick={() => setModesDropdownOpen(!modesDropdownOpen)}
+                    className="px-3 py-1.5 rounded-md text-xs font-semibold text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center gap-1"
+                  >
+                    <span>Practice & Mock Exams</span>
+                    <ChevronDown className="w-3 h-3 text-neutral-400" />
+                  </button>
+
+                  {modesDropdownOpen && (
+                    <div
+                      onMouseLeave={() => setModesDropdownOpen(false)}
+                      className="absolute left-0 mt-2 w-64 bg-white dark:bg-neutral-800 rounded-xl shadow-xl border border-neutral-200 dark:border-neutral-700 py-2 z-50 text-xs"
+                    >
+                      <Link
+                        href="/practice/formula"
+                        onClick={() => setModesDropdownOpen(false)}
+                        className="px-3.5 py-2 hover:bg-neutral-100 dark:hover:bg-neutral-700 flex items-start gap-2.5 transition-colors"
+                      >
+                        <Zap className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                        <div>
+                          <div className="font-bold text-neutral-900 dark:text-white">Mode 1: Formula Practice</div>
+                          <div className="text-[10px] text-neutral-400">Filter by chapter, instant feedback & tricks</div>
+                        </div>
+                      </Link>
+
+                      <Link
+                        href="/practice/story"
+                        onClick={() => setModesDropdownOpen(false)}
+                        className="px-3.5 py-2 hover:bg-neutral-100 dark:hover:bg-neutral-700 flex items-start gap-2.5 transition-colors"
+                      >
+                        <Stethoscope className="w-4 h-4 text-blue-500 shrink-0 mt-0.5" />
+                        <div>
+                          <div className="font-bold text-neutral-900 dark:text-white">Mode 2: Story & Clinical Cases</div>
+                          <div className="text-[10px] text-neutral-400">NCERT clinical and Assertion-Reason cases</div>
+                        </div>
+                      </Link>
+
+                      <div className="my-1 border-t border-neutral-100 dark:border-neutral-700" />
+
+                      <Link
+                        href="/mock-test"
+                        onClick={() => setModesDropdownOpen(false)}
+                        className="px-3.5 py-2 hover:bg-neutral-100 dark:hover:bg-neutral-700 flex items-start gap-2.5 transition-colors"
+                      >
+                        <Play className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                        <div>
+                          <div className="font-bold text-neutral-900 dark:text-white">Mode 3: Proctored Mock Exam</div>
+                          <div className="text-[10px] text-neutral-400">10 Sets &bull; 180 Qs (720M) &bull; 3-Hour Timer</div>
+                        </div>
+                      </Link>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -146,7 +212,6 @@ export const Navbar: React.FC = () => {
                         Quick Switch Roster (1 Admin + 10 Students)
                       </div>
 
-                      {/* Admin switch */}
                       <button
                         onClick={() => handleSelectUser(ADMIN_PROFILE.id)}
                         className={`w-full text-left px-3 py-1.5 flex items-center justify-between hover:bg-neutral-100 dark:hover:bg-neutral-700 ${
@@ -162,7 +227,6 @@ export const Navbar: React.FC = () => {
 
                       <div className="my-1 border-t border-neutral-100 dark:border-neutral-700" />
 
-                      {/* Students switch */}
                       <div className="max-h-48 overflow-y-auto">
                         {INITIAL_STUDENTS.map((std, idx) => (
                           <button

@@ -1,6 +1,7 @@
 -- ==============================================================================
--- NEET UG PREPARATION PLATFORM - SUPABASE POSTGRESQL SCHEMA & RLS POLICIES
+-- NEET UG PREPARATION PLATFORM - COMPLETE SUPABASE POSTGRESQL SCHEMA
 -- Strict 10-User Roster (1 Admin + 10 Students)
+-- Includes Questions Bank, Test Attempts, and RLS Policies
 -- ==============================================================================
 
 -- 1. Profiles Table
@@ -24,7 +25,50 @@ CREATE TABLE IF NOT EXISTS public.todos (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 3. Mock Test Scores Table (NEET UG Pattern: 720 Marks total)
+-- 3. Core Question Bank Table (Filtered & Paginated access)
+CREATE TABLE IF NOT EXISTS public.questions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  subject TEXT NOT NULL CHECK (subject IN ('Physics', 'Chemistry', 'Botany', 'Zoology')),
+  chapter TEXT NOT NULL,
+  difficulty TEXT NOT NULL CHECK (difficulty IN ('Easy', 'Medium', 'Hard')),
+  mode_type TEXT NOT NULL CHECK (mode_type IN ('formula_practice', 'story_based', 'mock_test')),
+  mock_set_number INTEGER CHECK (mock_set_number >= 1 AND mock_set_number <= 10),
+  is_pyq BOOLEAN DEFAULT false NOT NULL,
+  pyq_year TEXT,
+  question_text TEXT NOT NULL,
+  options JSONB NOT NULL, -- Array of 4 string options
+  correct_option INTEGER NOT NULL CHECK (correct_option >= 0 AND correct_option <= 3),
+  detailed_solution TEXT NOT NULL,
+  formula_or_trick TEXT,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+-- Create performance indexes for lightweight pagination and filtering
+CREATE INDEX IF NOT EXISTS idx_questions_mode_subject_chap ON public.questions (mode_type, subject, chapter);
+CREATE INDEX IF NOT EXISTS idx_questions_mock_set ON public.questions (mock_set_number, subject);
+CREATE INDEX IF NOT EXISTS idx_questions_difficulty ON public.questions (difficulty);
+
+-- 4. Test Attempts Table (Proctored Mock Submissions)
+CREATE TABLE IF NOT EXISTS public.test_attempts (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  mock_set_number INTEGER NOT NULL CHECK (mock_set_number >= 1 AND mock_set_number <= 10),
+  score INTEGER NOT NULL,
+  physics_score INTEGER NOT NULL,
+  chemistry_score INTEGER NOT NULL,
+  botany_score INTEGER NOT NULL,
+  zoology_score INTEGER NOT NULL,
+  accuracy NUMERIC(5, 2) NOT NULL,
+  time_taken_seconds INTEGER NOT NULL,
+  violation_count INTEGER DEFAULT 0 NOT NULL,
+  submission_type TEXT NOT NULL CHECK (submission_type IN ('manual', 'time_up', 'proctoring_violation')),
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_test_attempts_user ON public.test_attempts (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_test_attempts_mock ON public.test_attempts (mock_set_number, score DESC);
+
+-- 5. Mock Test Scores Table (Cohort Leaderboard History)
 CREATE TABLE IF NOT EXISTS public.mock_test_scores (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -41,7 +85,7 @@ CREATE TABLE IF NOT EXISTS public.mock_test_scores (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 4. Daily Progress Table
+-- 6. Daily Progress Table
 CREATE TABLE IF NOT EXISTS public.daily_progress (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -60,7 +104,6 @@ CREATE TABLE IF NOT EXISTS public.daily_progress (
 
 -- ==============================================================================
 -- STRICT 10-STUDENT MAXIMUM ENFORCEMENT TRIGGER
--- Prevents any unauthorized student from registering beyond the 10 quota
 -- ==============================================================================
 CREATE OR REPLACE FUNCTION public.check_max_ten_students()
 RETURNS TRIGGER AS $$
@@ -89,10 +132,11 @@ EXECUTE FUNCTION public.check_max_ten_students();
 
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.todos ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.questions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.test_attempts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.mock_test_scores ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.daily_progress ENABLE ROW LEVEL SECURITY;
 
--- Helper to check if caller is an admin
 CREATE OR REPLACE FUNCTION public.is_admin()
 RETURNS BOOLEAN AS $$
 BEGIN
@@ -108,30 +152,37 @@ CREATE POLICY "Admins can view all profiles"
   ON public.profiles FOR SELECT
   USING (public.is_admin() OR auth.uid() = id);
 
-CREATE POLICY "Admins can manage profiles"
-  ON public.profiles FOR ALL
+-- Questions Policies: All authenticated students and admins can query questions
+CREATE POLICY "Anyone authenticated can read questions"
+  ON public.questions FOR SELECT
+  TO authenticated
+  USING (true);
+
+CREATE POLICY "Admins can manage questions"
+  ON public.questions FOR ALL
   USING (public.is_admin());
 
--- To-Dos Policies: Students can manage own targets, Admins can inspect all
+-- Test Attempts Policies: Students manage their own attempts, Admins inspect all
+CREATE POLICY "Users can insert their test attempts"
+  ON public.test_attempts FOR INSERT
+  WITH CHECK (auth.uid() = user_id OR public.is_admin());
+
+CREATE POLICY "Users can view their own test attempts"
+  ON public.test_attempts FOR SELECT
+  USING (auth.uid() = user_id OR public.is_admin());
+
+-- To-Dos Policies
 CREATE POLICY "Users can manage own todos"
   ON public.todos FOR ALL
   USING (auth.uid() = user_id OR public.is_admin())
   WITH CHECK (auth.uid() = user_id OR public.is_admin());
 
--- Mock Test Scores: Admins see all for leaderboard, students see their own
+-- Mock Test Scores Policies
 CREATE POLICY "View mock test scores"
   ON public.mock_test_scores FOR SELECT
   USING (auth.uid() = user_id OR public.is_admin());
 
-CREATE POLICY "Admins can insert or modify mock scores"
-  ON public.mock_test_scores FOR ALL
-  USING (public.is_admin());
-
--- Daily Progress: Admins see all, students see their own
+-- Daily Progress Policies
 CREATE POLICY "View daily progress"
   ON public.daily_progress FOR SELECT
-  USING (auth.uid() = user_id OR public.is_admin());
-
-CREATE POLICY "Manage daily progress"
-  ON public.daily_progress FOR ALL
   USING (auth.uid() = user_id OR public.is_admin());
