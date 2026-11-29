@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase/client';
 import { TestAttempt, StudyTarget, StudyPlan, StudyPlanSubject } from '@/types/database';
+import { getLocalPracticeAttempts } from '@/lib/questionService';
 import { KaTexFormula } from '@/components/KaTexFormula';
 import { MathText } from '@/components/MathText';
 import { 
@@ -208,6 +209,26 @@ export default function StudentDashboardPage() {
     }
 
     if (user) {
+      // Pre-hydrate stats immediately from local cache so stats never reset to 0 on refresh
+      try {
+        const localAttempts = getLocalPracticeAttempts(user.id);
+        const attemptsArr = Object.values(localAttempts);
+        if (attemptsArr.length > 0) {
+          const totalAttempted = attemptsArr.length;
+          const totalCorrect = attemptsArr.filter((a: any) => a.is_correct).length;
+          const totalWrong = totalAttempted - totalCorrect;
+          const netScore = (totalCorrect * 4) - (totalWrong * 1);
+          const accuracy = totalAttempted > 0 ? Math.round((totalCorrect / totalAttempted) * 100 * 10) / 10 : 0;
+          setPracticeStats({
+            totalAttempted,
+            totalCorrect,
+            totalWrong,
+            netScore,
+            accuracy,
+          });
+        }
+      } catch (e) {}
+
       loadRealAttempts();
       loadPracticeStats();
     }

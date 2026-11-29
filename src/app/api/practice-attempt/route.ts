@@ -80,25 +80,31 @@ export async function POST(request: Request) {
     const supabase = getSupabaseClient();
     if (supabase) {
       try {
-        await supabase.from('practice_attempts').insert({
+        await supabase.from('practice_attempts').upsert({
           user_id: userId,
-          question_id: questionId,
-          subject,
-          chapter,
-          selected_option: selectedOption,
+          question_id: String(questionId),
+          subject: subject || 'Physics',
+          chapter: chapter || 'General',
+          selected_option: String(selectedOption),
           correct_option: correctOption,
           is_correct: Boolean(isCorrect),
           mode,
           time_spent_seconds: timeSpentSeconds,
-        });
+          updated_at: new Date().toISOString(),
+        }, { onConflict: 'user_id,question_id' });
       } catch (dbErr) {
         // Table might not exist yet before migration, silently continue to local cache
       }
     }
 
-    // 2. Persist to local JSON history
+    // 2. Persist to local JSON history (deduplicated by user_id + question_id)
     const history = getLocalHistory();
-    history.unshift(newRecord);
+    const existingIdx = history.findIndex(h => h.user_id === (userId || 'student-guest') && h.question_id === questionId);
+    if (existingIdx >= 0) {
+      history[existingIdx] = { ...history[existingIdx], ...newRecord, updated_at: new Date().toISOString() };
+    } else {
+      history.unshift(newRecord);
+    }
     saveLocalHistory(history);
 
     // 3. Calculate updated user statistics

@@ -1,9 +1,20 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Subject, Difficulty, Question } from '@/types/database';
 import { useAuth } from '@/context/AuthContext';
-import { fetchQuestions, fetchChaptersForSubject, recordQuestionAttempt, toggleQuestionBookmark, fetchUserPracticeAttempts, fetchUserBookmarks } from '@/lib/questionService';
+import { 
+  fetchQuestions, 
+  fetchChaptersForSubject, 
+  recordQuestionAttempt, 
+  toggleQuestionBookmark, 
+  fetchUserPracticeAttempts, 
+  fetchUserBookmarks,
+  getLocalPracticeAttempts,
+  getPracticeSessionState,
+  savePracticeSessionState,
+  clearPracticeSessionState,
+} from '@/lib/questionService';
 import { MathText } from '@/components/MathText';
 import { ResetPracticeModal } from '@/components/ResetPracticeModal';
 import { 
@@ -54,13 +65,76 @@ export default function FormulaPracticePage() {
   // Live session score
   const [score, setScore] = useState({ correct: 0, attempted: 0, netMarks: 0 });
 
+  // Target index for restoring saved question index on refresh
+  const targetIndexRef = useRef<number | null>(null);
+  const isFirstMount = useRef(true);
+  const prevSubjectRef = useRef<Subject | 'All'>('All');
+
+  // 1. Restore saved session state & pre-hydrate attempts from localStorage on mount
+  useEffect(() => {
+    const saved = getPracticeSessionState(user?.id, 'formula');
+    if (saved) {
+      if (saved.selectedSubject) {
+        setSelectedSubject(saved.selectedSubject);
+        prevSubjectRef.current = saved.selectedSubject;
+      }
+      if (saved.selectedChapter) setSelectedChapter(saved.selectedChapter);
+      if (saved.selectedDifficulty) setSelectedDifficulty(saved.selectedDifficulty);
+      if (saved.pyqOnly !== undefined) setPyqOnly(saved.pyqOnly);
+      if (saved.page) setPage(saved.page);
+      if (saved.currentIndex !== undefined) targetIndexRef.current = saved.currentIndex;
+    }
+
+    // Pre-hydrate attempts from localStorage immediately for zero-lag reload recovery
+    const localAttempts = getLocalPracticeAttempts(user?.id);
+    if (localAttempts && Object.keys(localAttempts).length > 0) {
+      const preOpts: Record<string, number> = {};
+      const preTricks: Record<string, boolean> = {};
+      let att = 0;
+      let corr = 0;
+      Object.entries(localAttempts).forEach(([qid, item]) => {
+        preOpts[qid] = item.selected_option;
+        preTricks[qid] = true;
+        att++;
+        if (item.is_correct) corr++;
+      });
+      setSelectedOptions(prev => ({ ...preOpts, ...prev }));
+      setShowTricks(prev => ({ ...preTricks, ...prev }));
+      setScore({
+        attempted: att,
+        correct: corr,
+        netMarks: (corr * 4) - ((att - corr) * 1),
+      });
+    }
+  }, [user?.id]);
+
+  // 2. Persist active session state to localStorage whenever filters or index change
+  useEffect(() => {
+    if (isFirstMount.current) {
+      isFirstMount.current = false;
+      return;
+    }
+    savePracticeSessionState(user?.id, 'formula', {
+      selectedSubject,
+      selectedChapter,
+      selectedDifficulty,
+      pyqOnly,
+      page,
+      currentIndex,
+    });
+  }, [selectedSubject, selectedChapter, selectedDifficulty, pyqOnly, page, currentIndex, user?.id]);
+
   // Load dynamic chapters when subject changes
   useEffect(() => {
     async function loadChapters() {
       const chaps = await fetchChaptersForSubject(selectedSubject);
       setAvailableChapters(chaps);
-      setSelectedChapter('All Chapters');
-      setPage(1);
+      if (prevSubjectRef.current !== selectedSubject) {
+        prevSubjectRef.current = selectedSubject;
+        setSelectedChapter('All Chapters');
+        setPage(1);
+        setCurrentIndex(0);
+      }
     }
     loadChapters();
   }, [selectedSubject]);
@@ -81,26 +155,36 @@ export default function FormulaPracticePage() {
       setQuestions(res.questions);
       setTotalPages(res.totalPages || 1);
       setTotalCount(res.totalCount || 0);
-      setCurrentIndex(0);
+
+      // Restore saved question index or maintain current index within page
+      if (targetIndexRef.current !== null && targetIndexRef.current < res.questions.length) {
+        setCurrentIndex(targetIndexRef.current);
+        targetIndexRef.current = null;
+      } else {
+        setCurrentIndex(prev => (prev < res.questions.length ? prev : 0));
+      }
 
       // Fetch user's previous attempts for these questions if available
-      if (user?.id && res.questions.length > 0) {
+      if (res.questions.length > 0) {
         try {
           const qIds = res.questions.map(q => q.id);
           const attemptsRes = await fetchUserPracticeAttempts({
-            userId: user.id,
+            userId: user?.id,
             questionIds: qIds,
           });
           if (attemptsRes?.success && Array.isArray(attemptsRes.attempts)) {
             const loadedOpts: Record<string, number> = {};
+            const loadedTricks: Record<string, boolean> = {};
             let att = 0;
             let corr = 0;
             attemptsRes.attempts.forEach((a: any) => {
-              loadedOpts[a.question_id] = a.selected_option;
+              loadedOpts[a.question_id] = Number(a.selected_option);
+              loadedTricks[a.question_id] = true;
               att++;
               if (a.is_correct) corr++;
             });
-            setSelectedOptions(loadedOpts);
+            setSelectedOptions(prev => ({ ...prev, ...loadedOpts }));
+            setShowTricks(prev => ({ ...prev, ...loadedTricks }));
             setScore({
               attempted: att,
               correct: corr,
@@ -192,6 +276,7 @@ export default function FormulaPracticePage() {
     setShowTricks({});
     setScore({ correct: 0, attempted: 0, netMarks: 0 });
     setCurrentIndex(0);
+    clearPracticeSessionState(user?.id, 'formula');
     setResetNotification(message);
     setTimeout(() => {
       setResetNotification(null);

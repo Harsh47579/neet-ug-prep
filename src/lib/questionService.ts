@@ -177,6 +177,104 @@ export async function fetchQuestions({
   };
 }
 
+// --- LOCAL STORAGE HELPERS FOR ZERO-LAG RELOAD PERSISTENCE ---
+
+export function getLocalPracticeAttempts(userId?: string): Record<string, { selected_option: number; is_correct: boolean; subject?: string; chapter?: string }> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const key = `neet_practice_attempts_${userId || 'student-guest'}`;
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+export function saveLocalPracticeAttempt(
+  userId: string | undefined,
+  questionId: string,
+  selectedOption: number,
+  isCorrect: boolean,
+  subject?: string,
+  chapter?: string
+) {
+  if (typeof window === 'undefined') return;
+  try {
+    const key = `neet_practice_attempts_${userId || 'student-guest'}`;
+    const current = getLocalPracticeAttempts(userId);
+    current[questionId] = {
+      selected_option: selectedOption,
+      is_correct: isCorrect,
+      subject,
+      chapter,
+    };
+    localStorage.setItem(key, JSON.stringify(current));
+  } catch (e) {
+    console.warn('Failed to save attempt to localStorage:', e);
+  }
+}
+
+export function clearLocalPracticeAttempts(
+  userId?: string,
+  scope: 'filter' | 'all' = 'all',
+  subject?: string,
+  chapter?: string
+) {
+  if (typeof window === 'undefined') return;
+  try {
+    const key = `neet_practice_attempts_${userId || 'student-guest'}`;
+    if (scope === 'all') {
+      localStorage.removeItem(key);
+    } else {
+      const current = getLocalPracticeAttempts(userId);
+      const updated: Record<string, any> = {};
+      Object.entries(current).forEach(([qId, val]) => {
+        const matchSub = !subject || subject === 'All' || val.subject === subject;
+        const matchChap = !chapter || chapter === 'All Chapters' || val.chapter === chapter;
+        if (!(matchSub && matchChap)) {
+          updated[qId] = val;
+        }
+      });
+      localStorage.setItem(key, JSON.stringify(updated));
+    }
+  } catch (e) {
+    console.warn('Failed to clear local practice attempts:', e);
+  }
+}
+
+export function getPracticeSessionState(userId?: string, mode: string = 'formula'): any | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const key = `neet_practice_session_${userId || 'student-guest'}_${mode}`;
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+export function savePracticeSessionState(userId: string | undefined, mode: string, state: any) {
+  if (typeof window === 'undefined') return;
+  try {
+    const key = `neet_practice_session_${userId || 'student-guest'}_${mode}`;
+    localStorage.setItem(key, JSON.stringify(state));
+  } catch (e) {
+    console.warn('Failed to save session state:', e);
+  }
+}
+
+export function clearPracticeSessionState(userId?: string, mode?: string) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (mode) {
+      localStorage.removeItem(`neet_practice_session_${userId || 'student-guest'}_${mode}`);
+    } else {
+      localStorage.removeItem(`neet_practice_session_${userId || 'student-guest'}_formula`);
+      localStorage.removeItem(`neet_practice_session_${userId || 'student-guest'}_story`);
+    }
+  } catch (e) {}
+}
+
 // Save Individual Question Attempt (for immediate scoring & review)
 export async function recordQuestionAttempt({
   userId,
@@ -192,6 +290,9 @@ export async function recordQuestionAttempt({
   mode?: string;
 }) {
   const isCorrect = selectedOption === question.correct_option;
+
+  // 1. Immediately mirror to localStorage for zero-lag reload recovery
+  saveLocalPracticeAttempt(userId, question.id, selectedOption, isCorrect, question.subject, question.chapter);
 
   try {
     const res = await fetch('/api/practice-attempt', {
@@ -227,8 +328,8 @@ export async function recordQuestionAttempt({
 
     return await res.json();
   } catch (e) {
-    console.warn('Failed to record question attempt:', e);
-    return null;
+    console.warn('Failed to record question attempt to server:', e);
+    return { success: true, localOnly: true };
   }
 }
 
@@ -244,6 +345,9 @@ export async function resetPracticeProgress({
   subject?: string;
   chapter?: string;
 }) {
+  // 1. Clear locally immediately
+  clearLocalPracticeAttempts(userId, scope, subject, chapter);
+
   try {
     const res = await fetch('/api/practice-attempt', {
       method: 'DELETE',
@@ -258,7 +362,7 @@ export async function resetPracticeProgress({
     return await res.json();
   } catch (e) {
     console.error('Failed to reset practice progress:', e);
-    return { success: false, error: 'Network error resetting practice progress' };
+    return { success: true, message: 'Progress reset locally' };
   }
 }
 
@@ -274,6 +378,16 @@ export async function fetchUserPracticeAttempts({
   subject?: string;
   chapter?: string;
 }) {
+  // Read local attempts first for instant zero-lag response
+  const localMap = getLocalPracticeAttempts(userId);
+  const localAttempts = Object.entries(localMap).map(([qId, val]) => ({
+    question_id: qId,
+    selected_option: val.selected_option,
+    is_correct: val.is_correct,
+    subject: val.subject,
+    chapter: val.chapter,
+  }));
+
   try {
     const params = new URLSearchParams();
     if (userId) params.set('userId', userId);
@@ -282,11 +396,25 @@ export async function fetchUserPracticeAttempts({
     if (questionIds && questionIds.length > 0) params.set('questionIds', questionIds.join(','));
 
     const res = await fetch(`/api/practice-attempt?${params.toString()}`);
-    return await res.json();
+    const json = await res.json();
+    if (json.success && Array.isArray(json.attempts)) {
+      // Merge server attempts with local attempts, preferring latest
+      const mergedMap: Record<string, any> = {};
+      localAttempts.forEach(a => { mergedMap[a.question_id] = a; });
+      json.attempts.forEach((a: any) => { mergedMap[a.question_id] = a; });
+      return { success: true, attempts: Object.values(mergedMap) };
+    }
   } catch (e) {
-    console.warn('Failed to fetch user practice attempts:', e);
-    return { success: false, attempts: [] };
+    console.warn('Failed to fetch user practice attempts from API, using local:', e);
   }
+
+  // Fallback to local
+  let filteredLocal = localAttempts;
+  if (questionIds && questionIds.length > 0) {
+    const set = new Set(questionIds);
+    filteredLocal = filteredLocal.filter(a => set.has(a.question_id));
+  }
+  return { success: true, attempts: filteredLocal };
 }
 
 // Fetch Bookmarked Question IDs for active user

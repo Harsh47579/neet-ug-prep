@@ -70,20 +70,23 @@ CREATE INDEX IF NOT EXISTS idx_test_attempts_mock ON public.test_attempts (mock_
 -- 4b. Practice Question Attempts Table (Tracking individual practice & case drill answers)
 CREATE TABLE IF NOT EXISTS public.practice_attempts (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
-  question_id UUID REFERENCES public.questions(id) ON DELETE CASCADE,
-  subject TEXT NOT NULL,
-  chapter TEXT NOT NULL,
-  selected_option INTEGER NOT NULL,
-  correct_option INTEGER NOT NULL,
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  question_id TEXT NOT NULL,
+  selected_option TEXT NOT NULL,
+  correct_option INTEGER,
   is_correct BOOLEAN NOT NULL,
+  subject TEXT,
+  chapter TEXT,
   mode TEXT NOT NULL DEFAULT 'practice',
   time_spent_seconds INTEGER DEFAULT 0,
-  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+  CONSTRAINT practice_attempts_user_question_unique UNIQUE (user_id, question_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_practice_attempts_user ON public.practice_attempts (user_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_practice_attempts_subj ON public.practice_attempts (subject, is_correct);
+CREATE INDEX IF NOT EXISTS idx_practice_attempts_question ON public.practice_attempts (question_id);
+CREATE INDEX IF NOT EXISTS idx_practice_attempts_subj ON public.practice_attempts (user_id, subject, chapter);
 
 -- 5. Cheatsheets Table (Formulas, Mnemonics & NCERT Highlights)
 CREATE TABLE IF NOT EXISTS public.cheatsheets (

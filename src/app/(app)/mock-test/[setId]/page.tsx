@@ -108,7 +108,7 @@ export default function MockExamEnginePage() {
     savedAt: number;
   } | null>(null);
 
-  // Check for saved in-progress backup on mount (purge obsolete template backups)
+  // Check for saved in-progress backup on mount (auto-resumes active test across F5 / refresh)
   useEffect(() => {
     try {
       const raw = localStorage.getItem(backupKey);
@@ -119,8 +119,22 @@ export default function MockExamEnginePage() {
           return;
         }
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.timeRemaining > 15 && Object.keys(parsed.answers || {}).length > 0) {
-          setSavedBackup(parsed);
+        if (parsed && typeof parsed === 'object') {
+          const elapsedSecs = parsed.savedAt ? Math.floor((Date.now() - parsed.savedAt) / 1000) : 0;
+          const currentRemaining = Math.max(0, (parsed.timeRemaining || 180 * 60) - elapsedSecs);
+
+          // If session was actively in progress and time has not expired (within 4 hours max)
+          if (parsed.hasStarted && currentRemaining > 15 && elapsedSecs < 4 * 3600) {
+            setAnswers(parsed.answers || {});
+            setStatuses(parsed.statuses || {});
+            setTimeRemaining(currentRemaining);
+            setCurrentIndex(parsed.currentIndex || 0);
+            setViolations(parsed.violations || 0);
+            setHasStarted(true);
+            setSavedBackup(parsed);
+          } else if (currentRemaining > 15 && Object.keys(parsed.answers || {}).length > 0) {
+            setSavedBackup({ ...parsed, timeRemaining: currentRemaining });
+          }
         }
       }
     } catch (e) {
@@ -134,18 +148,20 @@ export default function MockExamEnginePage() {
     try {
       const backupData = {
         setId,
+        hasStarted: true,
         answers,
         statuses,
         timeRemaining,
         currentIndex,
         violations,
+        startedAt: savedBackup?.savedAt || Date.now(),
         savedAt: Date.now(),
       };
       localStorage.setItem(backupKey, JSON.stringify(backupData));
     } catch (e) {
       // ignore
     }
-  }, [hasStarted, isSubmitted, answers, statuses, timeRemaining, currentIndex, violations, backupKey, setId]);
+  }, [hasStarted, isSubmitted, answers, statuses, timeRemaining, currentIndex, violations, backupKey, setId, savedBackup?.savedAt]);
 
   const containerRef = useRef<HTMLDivElement>(null);
 

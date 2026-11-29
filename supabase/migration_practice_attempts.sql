@@ -1,53 +1,61 @@
 -- ==============================================================================
--- NEET UG PREPARATION PLATFORM - PRACTICE ATTEMPTS & PUBLIC READ MIGRATION
+-- NEET UG PREPARATION PLATFORM - PRACTICE ATTEMPTS SCHEMA & RLS MIGRATION
 -- ==============================================================================
 
--- 1. Create practice_attempts table for tracking individual question solves
+-- 1. Create or update practice_attempts table
 CREATE TABLE IF NOT EXISTS public.practice_attempts (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
-  question_id UUID REFERENCES public.questions(id) ON DELETE CASCADE,
-  subject TEXT NOT NULL,
-  chapter TEXT NOT NULL,
-  selected_option INTEGER NOT NULL,
-  correct_option INTEGER NOT NULL,
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  question_id TEXT NOT NULL,
+  selected_option TEXT NOT NULL,
+  correct_option INTEGER,
   is_correct BOOLEAN NOT NULL,
-  mode TEXT NOT NULL DEFAULT 'practice', -- 'formula_practice', 'story_based', 'mock_test'
+  subject TEXT,
+  chapter TEXT,
+  mode TEXT NOT NULL DEFAULT 'practice',
   time_spent_seconds INTEGER DEFAULT 0,
-  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+  CONSTRAINT practice_attempts_user_question_unique UNIQUE (user_id, question_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_practice_attempts_user ON public.practice_attempts (user_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_practice_attempts_subj ON public.practice_attempts (subject, is_correct);
+CREATE INDEX IF NOT EXISTS idx_practice_attempts_question ON public.practice_attempts (question_id);
+CREATE INDEX IF NOT EXISTS idx_practice_attempts_sub_chap ON public.practice_attempts (user_id, subject, chapter);
 
--- Enable RLS on practice_attempts
+-- Enable RLS
 ALTER TABLE public.practice_attempts ENABLE ROW LEVEL SECURITY;
 
--- Allow users to insert and read their own practice attempts
-DROP POLICY IF EXISTS "Users can insert practice attempts" ON public.practice_attempts;
-CREATE POLICY "Users can insert practice attempts"
-  ON public.practice_attempts FOR INSERT
-  WITH CHECK (true);
-
+-- Allow authenticated users to manage their own attempts
 DROP POLICY IF EXISTS "Users can view practice attempts" ON public.practice_attempts;
 CREATE POLICY "Users can view practice attempts"
   ON public.practice_attempts FOR SELECT
-  USING (true);
+  TO authenticated
+  USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can insert practice attempts" ON public.practice_attempts;
+CREATE POLICY "Users can insert practice attempts"
+  ON public.practice_attempts FOR INSERT
+  TO authenticated
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can update practice attempts" ON public.practice_attempts;
+CREATE POLICY "Users can update practice attempts"
+  ON public.practice_attempts FOR UPDATE
+  TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
 
 DROP POLICY IF EXISTS "Users can delete practice attempts" ON public.practice_attempts;
 CREATE POLICY "Users can delete practice attempts"
   ON public.practice_attempts FOR DELETE
-  USING (true);
+  TO authenticated
+  USING (auth.uid() = user_id);
 
--- 2. Allow open reading of questions and cheatsheets so students can practice without login blockers
-DROP POLICY IF EXISTS "Anyone authenticated can read questions" ON public.questions;
-DROP POLICY IF EXISTS "Anyone can read questions" ON public.questions;
-CREATE POLICY "Anyone can read questions"
-  ON public.questions FOR SELECT
-  USING (true);
-
-DROP POLICY IF EXISTS "Anyone authenticated can read cheatsheets" ON public.cheatsheets;
-DROP POLICY IF EXISTS "Anyone can read cheatsheets" ON public.cheatsheets;
-CREATE POLICY "Anyone can read cheatsheets"
-  ON public.cheatsheets FOR SELECT
-  USING (true);
+-- Service role full access
+DROP POLICY IF EXISTS "Service role full access to practice_attempts" ON public.practice_attempts;
+CREATE POLICY "Service role full access to practice_attempts"
+  ON public.practice_attempts FOR ALL
+  TO service_role
+  USING (true)
+  WITH CHECK (true);

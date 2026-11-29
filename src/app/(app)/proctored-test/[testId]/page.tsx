@@ -99,6 +99,15 @@ export default function ProctoredExamRoomPage() {
                 score: json.assignment.score || 0,
                 maxScore: 720,
               });
+            } else if (json.assignment.status === 'in_progress') {
+              // Seamlessly resume in-progress proctored test across browser refresh
+              const durationSecs = (json.test.duration_minutes || 180) * 60;
+              if (json.assignment.started_at) {
+                const elapsed = Math.floor((Date.now() - new Date(json.assignment.started_at).getTime()) / 1000);
+                const rem = Math.max(0, durationSecs - elapsed);
+                setTimeRemaining(rem);
+              }
+              setHasStarted(true);
             }
           }
 
