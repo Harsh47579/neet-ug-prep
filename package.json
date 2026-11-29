@@ -6,12 +6,20 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "seed:questions": "node scripts/seedQuestions.js",
+    "seed:physics": "node scripts/seedQuestions.js --subject=Physics --count=500",
+    "seed:chemistry": "node scripts/seedQuestions.js --subject=Chemistry --count=500",
+    "seed:botany": "node scripts/seedQuestions.js --subject=Botany --count=500",
+    "seed:zoology": "node scripts/seedQuestions.js --subject=Zoology --count=500",
+    "seed:all": "node scripts/seedQuestions.js --all"
   },
   "dependencies": {
+    "@google/generative-ai": "^0.24.1",
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.48.1",
     "clsx": "^2.1.1",
+    "dotenv": "^18.0.10",
     "katex": "^0.16.11",
     "lucide-react": "^0.475.0",
     "next": "^15.1.7",
