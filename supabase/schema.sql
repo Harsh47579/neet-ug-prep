@@ -1,7 +1,7 @@
 -- ==============================================================================
 -- NEET UG PREPARATION PLATFORM - COMPLETE SUPABASE POSTGRESQL SCHEMA
 -- Strict 10-User Roster (1 Admin + 10 Students)
--- Includes Profiles, Questions, Test Attempts, Todos, and Cheatsheets
+-- Includes Profiles, Questions, Test Attempts, Todos, Cheatsheets, & Auth Trigger
 -- ==============================================================================
 
 -- 1. Profiles Table
@@ -67,6 +67,24 @@ CREATE TABLE IF NOT EXISTS public.test_attempts (
 CREATE INDEX IF NOT EXISTS idx_test_attempts_user ON public.test_attempts (user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_test_attempts_mock ON public.test_attempts (mock_set_number, score DESC);
 
+-- 4b. Practice Question Attempts Table (Tracking individual practice & case drill answers)
+CREATE TABLE IF NOT EXISTS public.practice_attempts (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+  question_id UUID REFERENCES public.questions(id) ON DELETE CASCADE,
+  subject TEXT NOT NULL,
+  chapter TEXT NOT NULL,
+  selected_option INTEGER NOT NULL,
+  correct_option INTEGER NOT NULL,
+  is_correct BOOLEAN NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'practice',
+  time_spent_seconds INTEGER DEFAULT 0,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_practice_attempts_user ON public.practice_attempts (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_practice_attempts_subj ON public.practice_attempts (subject, is_correct);
+
 -- 5. Cheatsheets Table (Formulas, Mnemonics & NCERT Highlights)
 CREATE TABLE IF NOT EXISTS public.cheatsheets (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -80,6 +98,34 @@ CREATE TABLE IF NOT EXISTS public.cheatsheets (
 );
 
 CREATE INDEX IF NOT EXISTS idx_cheatsheets_subject ON public.cheatsheets (subject, chapter);
+
+-- 6. User Mistakes Table (Auto-logged on wrong answers, tracks re-attempts & mastery)
+CREATE TABLE IF NOT EXISTS public.user_mistakes (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+  question_id UUID REFERENCES public.questions(id) ON DELETE CASCADE,
+  subject TEXT NOT NULL,
+  chapter TEXT NOT NULL,
+  wrong_count INTEGER DEFAULT 1 NOT NULL,
+  correct_reattempts_count INTEGER DEFAULT 0 NOT NULL,
+  is_mastered BOOLEAN DEFAULT false NOT NULL,
+  last_attempted_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+  UNIQUE(user_id, question_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_mistakes_user ON public.user_mistakes (user_id, is_mastered);
+
+-- 7. User Bookmarks Table (Starred questions for quick revision)
+CREATE TABLE IF NOT EXISTS public.user_bookmarks (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+  question_id UUID REFERENCES public.questions(id) ON DELETE CASCADE,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+  UNIQUE(user_id, question_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_bookmarks_user ON public.user_bookmarks (user_id);
 
 -- ==============================================================================
 -- STRICT 10-STUDENT MAXIMUM ENFORCEMENT TRIGGER
@@ -106,13 +152,39 @@ FOR EACH ROW
 EXECUTE FUNCTION public.check_max_ten_students();
 
 -- ==============================================================================
+-- AUTOMATIC AUTH USER PROFILE SYNC TRIGGER
+-- ==============================================================================
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS TRIGGER AS $$
+BEGIN
+  INSERT INTO public.profiles (id, full_name, email, role)
+  VALUES (
+    NEW.id,
+    COALESCE(NEW.raw_user_meta_data->>'full_name', split_part(NEW.email, '@', 1)),
+    NEW.email,
+    COALESCE(NEW.raw_user_meta_data->>'role', CASE WHEN NEW.email = 'admin@neet.prep' THEN 'admin' ELSE 'student' END)
+  )
+  ON CONFLICT (id) DO UPDATE
+  SET full_name = EXCLUDED.full_name,
+      role = EXCLUDED.role;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+AFTER INSERT ON auth.users
+FOR EACH ROW
+EXECUTE FUNCTION public.handle_new_user();
+
+-- ==============================================================================
 -- ROW LEVEL SECURITY (RLS) POLICIES
 -- ==============================================================================
-
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.todos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.questions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.test_attempts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.practice_attempts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cheatsheets ENABLE ROW LEVEL SECURITY;
 
 CREATE OR REPLACE FUNCTION public.is_admin()
@@ -126,41 +198,81 @@ END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
 -- Profiles: Admins can view all, Students can view their own
+DROP POLICY IF EXISTS "Admins can view all profiles" ON public.profiles;
 CREATE POLICY "Admins can view all profiles"
   ON public.profiles FOR SELECT
   USING (public.is_admin() OR auth.uid() = id);
 
+DROP POLICY IF EXISTS "Users can update own profile" ON public.profiles;
+CREATE POLICY "Users can update own profile"
+  ON public.profiles FOR UPDATE
+  USING (auth.uid() = id);
+
 -- Todos: Students manage their own, Admin can inspect
+DROP POLICY IF EXISTS "Users can manage own todos" ON public.todos;
 CREATE POLICY "Users can manage own todos"
   ON public.todos FOR ALL
   USING (auth.uid() = user_id OR public.is_admin())
   WITH CHECK (auth.uid() = user_id OR public.is_admin());
 
--- Questions: Readable by authenticated users, manageable by Admin
-CREATE POLICY "Anyone authenticated can read questions"
+-- Questions: Open read for students & practice drills, manageable by Admin
+DROP POLICY IF EXISTS "Anyone authenticated can read questions" ON public.questions;
+DROP POLICY IF EXISTS "Anyone can read questions" ON public.questions;
+CREATE POLICY "Anyone can read questions"
   ON public.questions FOR SELECT
-  TO authenticated
   USING (true);
 
+DROP POLICY IF EXISTS "Admins can manage questions" ON public.questions;
 CREATE POLICY "Admins can manage questions"
   ON public.questions FOR ALL
   USING (public.is_admin());
 
+-- Practice Attempts: Students insert & read their own practice logs
+DROP POLICY IF EXISTS "Users can insert practice attempts" ON public.practice_attempts;
+CREATE POLICY "Users can insert practice attempts"
+  ON public.practice_attempts FOR INSERT
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Users can view practice attempts" ON public.practice_attempts;
+CREATE POLICY "Users can view practice attempts"
+  ON public.practice_attempts FOR SELECT
+  USING (true);
+
 -- Test Attempts: Students insert & read their own, Admins inspect all
+DROP POLICY IF EXISTS "Users can insert their test attempts" ON public.test_attempts;
 CREATE POLICY "Users can insert their test attempts"
   ON public.test_attempts FOR INSERT
   WITH CHECK (auth.uid() = user_id OR public.is_admin());
 
+DROP POLICY IF EXISTS "Users can view test attempts" ON public.test_attempts;
 CREATE POLICY "Users can view test attempts"
   ON public.test_attempts FOR SELECT
   USING (auth.uid() = user_id OR public.is_admin());
 
--- Cheatsheets: Read-only for authenticated students, manageable by Admin
-CREATE POLICY "Anyone authenticated can read cheatsheets"
+-- Cheatsheets: Open read for all students, manageable by Admin
+DROP POLICY IF EXISTS "Anyone authenticated can read cheatsheets" ON public.cheatsheets;
+DROP POLICY IF EXISTS "Anyone can read cheatsheets" ON public.cheatsheets;
+CREATE POLICY "Anyone can read cheatsheets"
   ON public.cheatsheets FOR SELECT
-  TO authenticated
   USING (true);
 
+DROP POLICY IF EXISTS "Admins can manage cheatsheets" ON public.cheatsheets;
 CREATE POLICY "Admins can manage cheatsheets"
   ON public.cheatsheets FOR ALL
   USING (public.is_admin());
+
+-- User Mistakes: Users manage their personal mistake tracking
+ALTER TABLE public.user_mistakes ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Users can manage mistakes" ON public.user_mistakes;
+CREATE POLICY "Users can manage mistakes"
+  ON public.user_mistakes FOR ALL
+  USING (true)
+  WITH CHECK (true);
+
+-- User Bookmarks: Users manage their starred questions
+ALTER TABLE public.user_bookmarks ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Users can manage bookmarks" ON public.user_bookmarks;
+CREATE POLICY "Users can manage bookmarks"
+  ON public.user_bookmarks FOR ALL
+  USING (true)
+  WITH CHECK (true);

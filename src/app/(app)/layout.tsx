@@ -21,7 +21,9 @@ import {
   User,
   Bot,
   Sparkles,
-  ChevronRight
+  ChevronRight,
+  GraduationCap,
+  BookmarkCheck
 } from 'lucide-react';
 
 export default function AppShellLayout({
@@ -29,12 +31,59 @@ export default function AppShellLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const { user, role, logout, isSupabaseLive } = useAuth();
+  const { user, role, isLoading, logout, isSupabaseLive } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
   
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isAITutorOpen, setIsAITutorOpen] = useState(false);
+
+  // Client-Side Session Check (Strict Auth Guard for all protected routes)
+  React.useEffect(() => {
+    if (!isLoading) {
+      if (!user) {
+        router.replace('/login');
+      } else if (pathname?.startsWith('/admin') && role !== 'admin') {
+        router.replace('/dashboard');
+      }
+    }
+  }, [isLoading, user, role, pathname, router]);
+
+  // Periodic 2-minute activity heartbeat
+  React.useEffect(() => {
+    if (!user) return;
+    const sendHeartbeat = () => {
+      fetch('/api/heartbeat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: user.id, email: user.email }),
+      }).catch(() => {});
+    };
+
+    sendHeartbeat(); // Immediate on mount
+    const interval = setInterval(sendHeartbeat, 120000); // Every 2 minutes
+    return () => clearInterval(interval);
+  }, [user]);
+
+  // Prevent flicker for unauthenticated visitors while redirecting to /login
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-[#0c0d0e] flex items-center justify-center p-4">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin" />
+          <p className="text-xs font-semibold text-neutral-500">Verifying secure portal session...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return null;
+  }
+
+  if (pathname?.startsWith('/admin') && role !== 'admin') {
+    return null;
+  }
 
   // Auto-hide the sidebar/menu during active 3-hour Proctored Mock Test
   const isInsideActiveExam = pathname?.startsWith('/mock-test/') && pathname !== '/mock-test';
@@ -67,13 +116,19 @@ export default function AppShellLayout({
       name: 'NEET Mock Tests (10 Sets)',
       href: '/mock-test',
       icon: Play,
-      badge: '180 Qs (720M)',
+      badge: '720M',
     },
     {
       name: 'Revision Cheatsheets',
       href: '/cheatsheets',
       icon: FileText,
       badge: 'Formulas',
+    },
+    {
+      name: 'Mistake Notebook & Stars',
+      href: '/mistakes',
+      icon: BookmarkCheck,
+      badge: 'Master',
     },
   ];
 
@@ -92,11 +147,16 @@ export default function AppShellLayout({
     router.push('/login');
   };
 
+  // Find active item title for top header bar
+  const currentItem = navItems.find(
+    i => pathname === i.href || (i.href !== '/dashboard' && pathname?.startsWith(i.href))
+  ) || { name: 'NEET UG Portal' };
+
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#0c0d0e] flex flex-col md:flex-row antialiased">
+    <div className="min-h-screen bg-slate-50 dark:bg-[#0c0d0e] flex flex-col md:flex-row antialiased overflow-x-hidden">
       
-      {/* MOBILE TOP BAR WITH HAMBURGER & AI TUTOR SHORTCUT */}
-      <header className="md:hidden sticky top-0 z-40 bg-white/95 dark:bg-neutral-900/95 backdrop-blur-md border-b border-neutral-200 dark:border-neutral-800 px-4 h-14 flex items-center justify-between">
+      {/* MOBILE TOP BAR WITH HAMBURGER & QUICK AI TUTOR BUTTON */}
+      <header className="md:hidden sticky top-0 z-40 bg-white/95 dark:bg-neutral-900/95 backdrop-blur-md border-b border-neutral-200 dark:border-neutral-800 px-4 h-14 flex items-center justify-between shrink-0">
         <Link href="/dashboard" prefetch={true} className="flex items-center gap-2">
           <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center font-bold">
             <Activity className="w-4 h-4" />
@@ -107,10 +167,9 @@ export default function AppShellLayout({
         </Link>
 
         <div className="flex items-center gap-2">
-          {/* Quick AI Tutor trigger button on mobile */}
           <button
             onClick={() => setIsAITutorOpen(true)}
-            className="p-1.5 rounded-lg bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 text-xs font-semibold flex items-center gap-1"
+            className="px-2.5 py-1 rounded-lg bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 text-xs font-semibold flex items-center gap-1"
           >
             <Bot className="w-3.5 h-3.5" />
             <span>AI Tutor</span>
@@ -143,7 +202,7 @@ export default function AppShellLayout({
 
             <nav className="space-y-1">
               {navItems.map(item => {
-                const isActive = pathname === item.href || pathname?.startsWith(item.href + '/');
+                const isActive = pathname === item.href || (item.href !== '/dashboard' && pathname?.startsWith(item.href));
                 return (
                   <Link
                     key={item.href}
@@ -210,7 +269,7 @@ export default function AppShellLayout({
         </div>
       )}
 
-      {/* DESKTOP FIXED SIDEBAR MENU */}
+      {/* DESKTOP FIXED LEFT SIDEBAR */}
       <aside className="hidden md:flex w-64 lg:w-72 flex-col justify-between shrink-0 bg-white dark:bg-neutral-900 border-r border-neutral-200 dark:border-neutral-800 h-screen sticky top-0 z-30 transition-colors">
         
         {/* Brand Header & Menu Links */}
@@ -226,7 +285,7 @@ export default function AppShellLayout({
               </div>
               <div className="text-[11px] text-neutral-400 flex items-center gap-1 mt-0.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span>Single-Page Engine</span>
+                <span>Cohort 10 Portal</span>
               </div>
             </div>
           </Link>
@@ -291,7 +350,6 @@ export default function AppShellLayout({
 
         {/* User Profile Footer */}
         <div className="p-4 border-t border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-900/50 space-y-3">
-          
           {user ? (
             <div className="flex items-center justify-between p-2 rounded-xl bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 shadow-2xs">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -340,12 +398,15 @@ export default function AppShellLayout({
         </div>
       </aside>
 
-      {/* MAIN CONTENT AREA */}
-      <main className="flex-1 overflow-y-auto">
-        {children}
-      </main>
+      {/* MAIN CONTENT AREA (Clean single view on desktop, no duplicate top header) */}
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+        {/* PAGE CONTENT */}
+        <main className="flex-1 overflow-y-auto">
+          {children}
+        </main>
+      </div>
 
-      {/* AI DOUBT TUTOR SLIDE-OVER DRAWER (ACCESSIBLE FROM ANYWHERE) */}
+      {/* AI DOUBT TUTOR SLIDE-OVER DRAWER */}
       <AIDoubtTutorDrawer
         isOpen={isAITutorOpen}
         onClose={() => setIsAITutorOpen(false)}

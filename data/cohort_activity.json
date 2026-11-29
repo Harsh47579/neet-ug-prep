@@ -1,0 +1,89 @@
+[
+  {
+    "name": "Aarav Sharma",
+    "email": "aarav.sharma@neet.prep",
+    "activeMinutes": 480,
+    "lastSeenMinutesAgo": 2,
+    "lastActiveAt": "2026-11-29T11:49:15.857Z",
+    "practiceSolved": 120
+  },
+  {
+    "name": "Diya Patel",
+    "email": "diya.patel@neet.prep",
+    "activeMinutes": 420,
+    "lastSeenMinutesAgo": 14,
+    "lastActiveAt": "2026-11-29T11:37:15.857Z",
+    "practiceSolved": 145
+  },
+  {
+    "name": "Rohan Verma",
+    "email": "rohan.verma@neet.prep",
+    "activeMinutes": 360,
+    "lastSeenMinutesAgo": 35,
+    "lastActiveAt": "2026-11-29T11:16:15.857Z",
+    "practiceSolved": 170
+  },
+  {
+    "name": "Ananya Iyer",
+    "email": "ananya.iyer@neet.prep",
+    "activeMinutes": 510,
+    "lastSeenMinutesAgo": 1,
+    "lastActiveAt": "2026-11-29T11:50:15.857Z",
+    "practiceSolved": 195
+  },
+  {
+    "name": "Kabir Singh",
+    "email": "kabir.singh@neet.prep",
+    "activeMinutes": 290,
+    "lastSeenMinutesAgo": 120,
+    "lastActiveAt": "2026-11-29T09:51:15.857Z",
+    "practiceSolved": 220
+  },
+  {
+    "name": "Priya Nair",
+    "email": "priya.nair@neet.prep",
+    "activeMinutes": 390,
+    "lastSeenMinutesAgo": 4,
+    "lastActiveAt": "2026-11-29T11:47:15.857Z",
+    "practiceSolved": 245
+  },
+  {
+    "name": "Aditya Joshi",
+    "email": "aditya.joshi@neet.prep",
+    "activeMinutes": 310,
+    "lastSeenMinutesAgo": 65,
+    "lastActiveAt": "2026-11-29T10:46:15.857Z",
+    "practiceSolved": 270
+  },
+  {
+    "name": "Meera Sen",
+    "email": "meera.sen@neet.prep",
+    "activeMinutes": 440,
+    "lastSeenMinutesAgo": 8,
+    "lastActiveAt": "2026-11-29T11:43:15.857Z",
+    "practiceSolved": 295
+  },
+  {
+    "name": "Vikram Malhotra",
+    "email": "vikram.malhotra@neet.prep",
+    "activeMinutes": 240,
+    "lastSeenMinutesAgo": 240,
+    "lastActiveAt": "2026-11-29T07:51:15.857Z",
+    "practiceSolved": 320
+  },
+  {
+    "name": "Sneha Kulkarni",
+    "email": "sneha.kulkarni@neet.prep",
+    "activeMinutes": 470,
+    "lastSeenMinutesAgo": 18,
+    "lastActiveAt": "2026-11-29T11:33:15.857Z",
+    "practiceSolved": 345
+  },
+  {
+    "id": "4c3ddcb4-6562-4522-81d9-d8785dcf0a56",
+    "email": "utkarsk06goal@gmail.com",
+    "lastActiveAt": "2026-11-29T12:36:16.198Z",
+    "activeMinutes": 14,
+    "lastSeenMinutesAgo": 0
+  }
+]

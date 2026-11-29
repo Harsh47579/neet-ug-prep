@@ -6,7 +6,8 @@ import { useAuth } from '@/context/AuthContext';
 import { generateMockQuestions, submitTestAttempt } from '@/lib/questionService';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase/client';
 import { Question, Subject, TestAttempt, SubmissionType } from '@/types/database';
-import { KaTexFormula } from '@/components/KaTexFormula';
+import { MathText } from '@/components/MathText';
+import { recordQuestionAttempt } from '@/lib/questionService';
 import { 
   ShieldAlert, 
   Clock, 
@@ -23,7 +24,11 @@ import {
   Award,
   BookOpen,
   Shield,
-  RotateCcw
+  RotateCcw,
+  Sparkles,
+  Layers,
+  X,
+  Play,
 } from 'lucide-react';
 
 type QuestionStatus = 'not_visited' | 'not_answered' | 'answered' | 'marked_review' | 'answered_marked_review';
@@ -51,12 +56,63 @@ export default function MockExamEnginePage() {
   // Time Remaining (180 minutes = 10,800 seconds)
   const [timeRemaining, setTimeRemaining] = useState(180 * 60);
 
+  // Scorecard Question Review States
+  const [showReview, setShowReview] = useState(false);
+  const [reviewSubject, setReviewSubject] = useState<Subject | 'All'>('All');
+  const [reviewFilter, setReviewFilter] = useState<'all' | 'incorrect' | 'correct' | 'unattempted'>('all');
+
   const [currentSection, setCurrentSection] = useState<Subject>('Physics');
   const [currentIndex, setCurrentIndex] = useState(0);
 
   // User Responses State
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [statuses, setStatuses] = useState<Record<number, QuestionStatus>>({});
+  const [isMobilePaletteOpen, setIsMobilePaletteOpen] = useState(false);
+
+  // Local Storage Mock Test Backup State (Safety Guard against network drops & page refresh)
+  const backupKey = `neet_mock_backup_${setId}_${user?.id || 'student'}`;
+  const [savedBackup, setSavedBackup] = useState<{
+    answers: Record<number, number>;
+    statuses: Record<number, QuestionStatus>;
+    timeRemaining: number;
+    currentIndex: number;
+    violations: number;
+    savedAt: number;
+  } | null>(null);
+
+  // Check for saved in-progress backup on mount
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(backupKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.timeRemaining > 15 && Object.keys(parsed.answers || {}).length > 0) {
+          setSavedBackup(parsed);
+        }
+      }
+    } catch (e) {
+      console.warn('Backup check error:', e);
+    }
+  }, [backupKey]);
+
+  // Periodic and change-based auto-save during active test
+  useEffect(() => {
+    if (!hasStarted || isSubmitted) return;
+    try {
+      const backupData = {
+        setId,
+        answers,
+        statuses,
+        timeRemaining,
+        currentIndex,
+        violations,
+        savedAt: Date.now(),
+      };
+      localStorage.setItem(backupKey, JSON.stringify(backupData));
+    } catch (e) {
+      // ignore
+    }
+  }, [hasStarted, isSubmitted, answers, statuses, timeRemaining, currentIndex, violations, backupKey, setId]);
 
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -73,9 +129,38 @@ export default function MockExamEnginePage() {
             .order('id', { ascending: true });
 
           if (!error && data && data.length > 0) {
-            setQuestions(data as Question[]);
-            setIsLoadingQuestions(false);
-            return;
+            let fullList = [...(data as Question[])];
+            const subjects: Subject[] = ['Physics', 'Chemistry', 'Botany', 'Zoology'];
+
+            // Guarantee every subject has 45 questions (e.g., Sets 9 & 10 backfill from pool)
+            for (const s of subjects) {
+              const currentCount = fullList.filter(q => q.subject === s).length;
+              if (currentCount < 45) {
+                const deficit = 45 - currentCount;
+                const { data: filler } = await supabase
+                  .from('questions')
+                  .select('*')
+                  .eq('subject', s)
+                  .limit(deficit);
+                if (filler && filler.length > 0) {
+                  fullList.push(...(filler as Question[]));
+                }
+              }
+            }
+
+            // Organize into exact 180-question NTA sequence: 45 Phys, 45 Chem, 45 Bot, 45 Zoo
+            const orderedQuestions = [
+              ...fullList.filter(q => q.subject === 'Physics').slice(0, 45),
+              ...fullList.filter(q => q.subject === 'Chemistry').slice(0, 45),
+              ...fullList.filter(q => q.subject === 'Botany').slice(0, 45),
+              ...fullList.filter(q => q.subject === 'Zoology').slice(0, 45),
+            ];
+
+            if (orderedQuestions.length === 180) {
+              setQuestions(orderedQuestions);
+              setIsLoadingQuestions(false);
+              return;
+            }
           }
         } catch (e) {
           console.warn('Supabase query error, fallback to generated set:', e);
@@ -161,8 +246,27 @@ export default function MockExamEnginePage() {
       submission_type: type,
     });
 
+    // Asynchronously record individual answered questions for review & analytics
+    questions.forEach((q, idx) => {
+      const chosen = answers[idx];
+      if (chosen !== undefined) {
+        recordQuestionAttempt({
+          userId: user?.id,
+          question: q,
+          selectedOption: chosen,
+          mode: 'mock_test',
+        }).catch(() => {});
+      }
+    });
+
+    // Clear saved in-progress backup on successful exam completion
+    try {
+      localStorage.removeItem(backupKey);
+      setSavedBackup(null);
+    } catch {}
+
     setSubmissionResult(attempt);
-  }, [isSubmitted, questions, answers, timeRemaining, user, setId, violations]);
+  }, [isSubmitted, questions, answers, timeRemaining, user, setId, violations, backupKey]);
 
   // Handle Proctoring Violation (3-Strike System)
   const recordViolation = useCallback((reason: string) => {
@@ -266,6 +370,36 @@ export default function MockExamEnginePage() {
 
     return () => clearInterval(timer);
   }, [hasStarted, isSubmitted, handleFinalSubmit]);
+
+  // Resume saved attempt from local backup
+  const handleResumeExam = async () => {
+    if (!savedBackup) return;
+    setAnswers(savedBackup.answers || {});
+    setStatuses(savedBackup.statuses || {});
+    setTimeRemaining(savedBackup.timeRemaining);
+    setCurrentIndex(savedBackup.currentIndex || 0);
+    setViolations(savedBackup.violations || 0);
+
+    try {
+      if (containerRef.current?.requestFullscreen) {
+        await containerRef.current.requestFullscreen();
+      }
+    } catch (e) {
+      console.warn('Fullscreen request bypassed:', e);
+    }
+    setIsFullscreen(true);
+    setHasStarted(true);
+  };
+
+  // Discard saved backup to start fresh
+  const handleDiscardBackup = () => {
+    if (window.confirm('Discard your saved in-progress answers and start this test from question 1?')) {
+      try {
+        localStorage.removeItem(backupKey);
+      } catch {}
+      setSavedBackup(null);
+    }
+  };
 
   // Start Fullscreen Exam
   const handleStartExam = async () => {
@@ -411,6 +545,44 @@ export default function MockExamEnginePage() {
           </p>
         </div>
 
+        {/* Saved In-Progress Backup Alert (Resilience against network drops or accidental page refresh) */}
+        {savedBackup && (
+          <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xs">
+            <div className="flex items-center gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <RotateCcw className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="font-extrabold text-sm text-neutral-900 dark:text-white flex items-center gap-2">
+                  <span>Unfinished Mock Session Detected</span>
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 font-bold">
+                    Safe Local Backup
+                  </span>
+                </div>
+                <p className="text-xs text-neutral-600 dark:text-neutral-400 mt-0.5">
+                  You have <strong className="text-amber-600">{Object.keys(savedBackup.answers).length} answered questions</strong> and <strong className="text-amber-600">{Math.floor(savedBackup.timeRemaining / 60)} minutes</strong> remaining from an earlier session.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
+              <button
+                onClick={handleResumeExam}
+                className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors"
+              >
+                <Play className="w-3.5 h-3.5 fill-white" />
+                Resume Exam
+              </button>
+              <button
+                onClick={handleDiscardBackup}
+                className="px-3 py-2.5 rounded-xl border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-300 font-semibold text-xs transition-colors"
+              >
+                Discard & Fresh Start
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="p-4 rounded-xl bg-neutral-50 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 text-xs space-y-2.5">
           <div className="font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-1.5">
             <ShieldAlert className="w-4 h-4 text-amber-500" />
@@ -511,20 +683,201 @@ export default function MockExamEnginePage() {
           </div>
         </div>
 
+        {/* Action Buttons & Review Toggle */}
         <div className="flex flex-col sm:flex-row gap-3 pt-4 border-t border-neutral-200 dark:border-neutral-800">
+          <button
+            onClick={() => setShowReview(!showReview)}
+            className="flex-1 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs sm:text-sm text-center transition-colors flex items-center justify-center gap-2 shadow-sm"
+          >
+            <BookOpen className="w-4 h-4" />
+            {showReview ? 'Hide Question Solutions' : 'Review All 180 Answers & Solutions'}
+          </button>
           <button
             onClick={() => router.push('/dashboard')}
             className="flex-1 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm text-center transition-colors"
           >
-            Go to Student Dashboard & Analytics
+            Go to Student Dashboard
           </button>
           <button
             onClick={() => router.push('/mock-test')}
             className="flex-1 py-3 rounded-xl bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-800 dark:text-neutral-200 font-semibold text-xs sm:text-sm text-center transition-colors"
           >
-            View All Mock Sets Roster
+            Mock Sets Roster
           </button>
         </div>
+
+        {/* DETAILED QUESTION-BY-QUESTION SOLUTIONS REVIEW */}
+        {showReview && (
+          <div className="pt-6 border-t border-neutral-200 dark:border-neutral-800 space-y-5">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <h2 className="text-lg font-bold text-neutral-900 dark:text-white flex items-center gap-2">
+                <BookOpen className="w-5 h-5 text-indigo-600" />
+                Examination Answer Key & Step-by-Step Solutions
+              </h2>
+
+              {/* Status Filter */}
+              <div className="flex items-center gap-1.5 text-xs">
+                {(['all', 'incorrect', 'correct', 'unattempted'] as const).map(f => (
+                  <button
+                    key={f}
+                    onClick={() => setReviewFilter(f)}
+                    className={`px-2.5 py-1 rounded-lg capitalize font-semibold transition-colors ${
+                      reviewFilter === f
+                        ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
+                        : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400'
+                    }`}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Subject Filters */}
+            <div className="flex items-center gap-2 overflow-x-auto text-xs pb-1">
+              {(['All', 'Physics', 'Chemistry', 'Botany', 'Zoology'] as const).map(subj => (
+                <button
+                  key={subj}
+                  onClick={() => setReviewSubject(subj)}
+                  className={`px-3 py-1.5 rounded-lg font-semibold shrink-0 transition-colors ${
+                    reviewSubject === subj
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300'
+                  }`}
+                >
+                  {subj}
+                </button>
+              ))}
+            </div>
+
+            {/* Questions List */}
+            <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
+              {questions
+                .map((q, idx) => ({ q, idx, userAns: answers[idx] }))
+                .filter(({ q, userAns }) => {
+                  if (reviewSubject !== 'All' && q.subject !== reviewSubject) return false;
+                  if (reviewFilter === 'correct') return userAns === q.correct_option;
+                  if (reviewFilter === 'incorrect') return userAns !== undefined && userAns !== q.correct_option;
+                  if (reviewFilter === 'unattempted') return userAns === undefined;
+                  return true;
+                })
+                .map(({ q, idx, userAns }) => {
+                  const isAttempted = userAns !== undefined;
+                  const isRight = isAttempted && userAns === q.correct_option;
+                  const isWrong = isAttempted && !isRight;
+
+                  return (
+                    <div
+                      key={q.id || idx}
+                      className="p-5 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-850 space-y-4"
+                    >
+                      <div className="flex items-center justify-between text-xs pb-2 border-b border-neutral-200 dark:border-neutral-700/60">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-neutral-900 dark:text-white font-mono">
+                            Q {idx + 1}
+                          </span>
+                          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">
+                            {q.subject}
+                          </span>
+                          <span className="text-neutral-500 text-[11px]">
+                            &bull; {q.chapter}
+                          </span>
+                        </div>
+
+                        <div>
+                          {isRight && (
+                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 flex items-center gap-1">
+                              <CheckCircle2 className="w-3.5 h-3.5" /> +4 Marks
+                            </span>
+                          )}
+                          {isWrong && (
+                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 flex items-center gap-1">
+                              <XCircle className="w-3.5 h-3.5" /> -1 Mark
+                            </span>
+                          )}
+                          {!isAttempted && (
+                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-400">
+                              0 Marks (Unattempted)
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Question Text */}
+                      <div className="text-sm font-medium text-neutral-900 dark:text-neutral-100 leading-relaxed">
+                        <MathText text={q.question_text} block />
+                      </div>
+
+                      {/* Options */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                        {q.options.map((opt, optIdx) => {
+                          const isCorrectOpt = optIdx === q.correct_option;
+                          const isUserChoice = optIdx === userAns;
+
+                          let style = 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800';
+                          if (isCorrectOpt) {
+                            style = 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 font-semibold ring-1 ring-emerald-500';
+                          } else if (isUserChoice && !isCorrectOpt) {
+                            style = 'border-red-500 bg-red-50 dark:bg-red-950/40 text-red-900 dark:text-red-200 font-semibold ring-1 ring-red-500';
+                          }
+
+                          return (
+                            <div
+                              key={optIdx}
+                              className={`p-3 rounded-xl border flex items-center justify-between ${style}`}
+                            >
+                              <div className="flex items-center gap-2">
+                                <span className="font-bold shrink-0">
+                                  ({String.fromCharCode(65 + optIdx)})
+                                </span>
+                                <span>
+                                  <MathText text={opt} />
+                                </span>
+                              </div>
+                              {isCorrectOpt && (
+                                <span className="text-[10px] uppercase font-bold text-emerald-600 bg-emerald-100 dark:bg-emerald-900/60 px-1.5 py-0.5 rounded">
+                                  Correct Key
+                                </span>
+                              )}
+                              {isUserChoice && !isCorrectOpt && (
+                                <span className="text-[10px] uppercase font-bold text-red-600 bg-red-100 dark:bg-red-900/60 px-1.5 py-0.5 rounded">
+                                  Your Choice
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Detailed Solution */}
+                      <div className="p-3.5 rounded-xl bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 space-y-1.5 text-xs">
+                        <div className="font-bold text-neutral-800 dark:text-neutral-200 flex items-center gap-1.5">
+                          <BookOpen className="w-3.5 h-3.5 text-indigo-500" />
+                          NCERT Detailed Solution:
+                        </div>
+                        <div className="text-neutral-700 dark:text-neutral-300 leading-relaxed">
+                          <MathText text={q.detailed_solution} block />
+                        </div>
+                      </div>
+
+                      {/* Formula or Trick */}
+                      {q.formula_or_trick && (
+                        <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 text-xs text-amber-900 dark:text-amber-200 space-y-1">
+                          <div className="font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                            <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                            Shortcut Formula / Revision Mnemonic:
+                          </div>
+                          <div>
+                            <MathText text={q.formula_or_trick} block />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -672,8 +1025,8 @@ export default function MockExamEnginePage() {
               </div>
             </div>
 
-            <div className="text-sm sm:text-base font-medium text-neutral-900 dark:text-neutral-100 leading-relaxed whitespace-pre-line">
-              <KaTexFormula math={currentQ.question_text} />
+            <div className="text-sm sm:text-base font-medium text-neutral-900 dark:text-neutral-100 leading-relaxed">
+              <MathText text={currentQ.question_text} block />
             </div>
 
             <div className="space-y-3 pt-2">
@@ -681,9 +1034,9 @@ export default function MockExamEnginePage() {
                 <label
                   key={optIdx}
                   onClick={() => handleSelectOption(optIdx)}
-                  className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer text-xs sm:text-sm transition-all ${
+                  className={`flex items-start gap-3.5 p-3.5 sm:p-4 min-h-[48px] sm:min-h-[52px] rounded-xl border cursor-pointer text-xs sm:text-sm transition-all active:scale-[0.99] ${
                     userOption === optIdx
-                      ? 'border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 font-semibold ring-1 ring-emerald-500'
+                      ? 'border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 font-semibold ring-2 ring-emerald-500'
                       : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800/60 hover:bg-neutral-50 dark:hover:bg-neutral-800 text-neutral-800 dark:text-neutral-200'
                   }`}
                 >
@@ -692,11 +1045,11 @@ export default function MockExamEnginePage() {
                     name={`q-${currentIndex}`}
                     checked={userOption === optIdx}
                     onChange={() => handleSelectOption(optIdx)}
-                    className="mt-0.5 text-emerald-600 focus:ring-emerald-500"
+                    className="mt-1 text-emerald-600 focus:ring-emerald-500 shrink-0"
                   />
-                  <span className="font-bold shrink-0">({String.fromCharCode(65 + optIdx)})</span>
+                  <span className="font-bold shrink-0 text-sm">({String.fromCharCode(65 + optIdx)})</span>
                   <span className="leading-relaxed">
-                    <KaTexFormula math={opt} />
+                    <MathText text={opt} />
                   </span>
                 </label>
               ))}
@@ -744,8 +1097,8 @@ export default function MockExamEnginePage() {
           </div>
         </div>
 
-        {/* RIGHT PANEL: NTA QUESTION PALETTE */}
-        <aside className="w-full md:w-80 bg-white dark:bg-neutral-900 border-l border-neutral-200 dark:border-neutral-800 flex flex-col justify-between shrink-0">
+        {/* RIGHT PANEL: NTA QUESTION PALETTE (DESKTOP) */}
+        <aside className="hidden md:flex md:w-80 bg-white dark:bg-neutral-900 border-l border-neutral-200 dark:border-neutral-800 flex-col justify-between shrink-0">
           
           <div className="p-4 overflow-y-auto space-y-4">
             <div className="space-y-1.5 pb-3 border-b border-neutral-100 dark:border-neutral-800 text-[10px]">
@@ -815,6 +1168,139 @@ export default function MockExamEnginePage() {
           </div>
         </aside>
       </div>
+
+      {/* MOBILE / TABLET FLOATING PALETTE TRIGGER BUTTON */}
+      <div className="md:hidden fixed bottom-4 right-4 z-40">
+        <button
+          onClick={() => setIsMobilePaletteOpen(true)}
+          className="px-4 py-2.5 rounded-full bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 font-bold text-xs shadow-2xl flex items-center gap-2 border border-neutral-700/50 hover:scale-105 active:scale-95 transition-all"
+        >
+          <Layers className="w-4 h-4 text-emerald-500" />
+          <span>Palette (180 Qs)</span>
+          <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-mono font-extrabold">
+            {counts.answered}/180
+          </span>
+        </button>
+      </div>
+
+      {/* MOBILE / TABLET SLEEK BOTTOM SHEET PALETTE DRAWER */}
+      {isMobilePaletteOpen && (
+        <div className="md:hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex flex-col justify-end">
+          <div className="fixed inset-0" onClick={() => setIsMobilePaletteOpen(false)} />
+          <div className="relative bg-white dark:bg-neutral-900 rounded-t-3xl border-t border-neutral-200 dark:border-neutral-800 p-5 max-h-[82vh] flex flex-col shadow-2xl z-10 space-y-4">
+            
+            {/* Drawer Header */}
+            <div className="flex items-center justify-between pb-3 border-b border-neutral-200 dark:border-neutral-800">
+              <div className="flex items-center gap-2">
+                <Layers className="w-4 h-4 text-emerald-500" />
+                <h3 className="text-sm font-bold text-neutral-900 dark:text-white">
+                  NTA Question Palette (180 Questions)
+                </h3>
+              </div>
+              <button
+                onClick={() => setIsMobilePaletteOpen(false)}
+                className="p-1.5 rounded-lg bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Quick Section Switch Tabs */}
+            <div className="grid grid-cols-4 gap-1.5">
+              {(['Physics', 'Chemistry', 'Botany', 'Zoology'] as const).map(sec => {
+                const range = sectionIndices[sec];
+                let ansCount = 0;
+                for (let i = range.start; i <= range.end; i++) {
+                  if (answers[i] !== undefined) ansCount++;
+                }
+
+                return (
+                  <button
+                    key={sec}
+                    onClick={() => {
+                      setCurrentSection(sec);
+                    }}
+                    className={`py-1.5 px-2 rounded-lg text-center font-semibold text-xs transition-all ${
+                      currentSection === sec
+                        ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 shadow-xs'
+                        : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300'
+                    }`}
+                  >
+                    <div>{sec.slice(0, 4)}</div>
+                    <div className="text-[10px] opacity-75">{ansCount}/45</div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Palette Status Legend */}
+            <div className="grid grid-cols-4 gap-1 text-[10px] text-center bg-neutral-50 dark:bg-neutral-800/60 p-2 rounded-xl border border-neutral-200 dark:border-neutral-700/60">
+              <div>
+                <span className="inline-block w-4 h-4 rounded bg-emerald-600 text-white font-bold leading-4">{counts.answered}</span>
+                <div className="text-neutral-500 text-[9px] mt-0.5">Ans</div>
+              </div>
+              <div>
+                <span className="inline-block w-4 h-4 rounded bg-red-500 text-white font-bold leading-4">{counts.notAnswered}</span>
+                <div className="text-neutral-500 text-[9px] mt-0.5">Not Ans</div>
+              </div>
+              <div>
+                <span className="inline-block w-4 h-4 rounded bg-purple-600 text-white font-bold leading-4">{counts.marked + counts.ansMarked}</span>
+                <div className="text-neutral-500 text-[9px] mt-0.5">Review</div>
+              </div>
+              <div>
+                <span className="inline-block w-4 h-4 rounded bg-neutral-300 dark:bg-neutral-700 text-neutral-700 dark:text-neutral-300 font-bold leading-4">{counts.notVisited}</span>
+                <div className="text-neutral-500 text-[9px] mt-0.5">Left</div>
+              </div>
+            </div>
+
+            {/* 45-Question Grid */}
+            <div className="overflow-y-auto max-h-[35vh]">
+              <div className="grid grid-cols-6 gap-2">
+                {Array.from({ length: 45 }).map((_, i) => {
+                  const qIdx = currentSectionRange.start + i;
+                  const st = statuses[qIdx] || 'not_visited';
+                  const isCurrent = qIdx === currentIndex;
+
+                  let colorStyle = 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300';
+                  if (st === 'answered') colorStyle = 'bg-emerald-600 text-white';
+                  else if (st === 'not_answered') colorStyle = 'bg-red-500 text-white';
+                  else if (st === 'marked_review') colorStyle = 'bg-purple-600 text-white';
+                  else if (st === 'answered_marked_review') colorStyle = 'bg-purple-700 text-white border-2 border-emerald-400';
+
+                  return (
+                    <button
+                      key={qIdx}
+                      onClick={() => {
+                        handleJumpToQuestion(qIdx);
+                        setIsMobilePaletteOpen(false);
+                      }}
+                      className={`h-9 rounded-lg font-mono font-bold text-xs flex items-center justify-center transition-all ${colorStyle} ${
+                        isCurrent ? 'ring-2 ring-neutral-900 dark:ring-white scale-105' : ''
+                      }`}
+                    >
+                      {qIdx + 1}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Submit Button Inside Drawer */}
+            <div className="pt-2">
+              <button
+                onClick={() => {
+                  setIsMobilePaletteOpen(false);
+                  setShowSubmitModal(true);
+                }}
+                className="w-full py-3 rounded-xl bg-indigo-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-md"
+              >
+                <Send className="w-4 h-4" />
+                Submit NEET UG Exam
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* CONFIRMATION SUBMISSION MODAL */}
       {showSubmitModal && (

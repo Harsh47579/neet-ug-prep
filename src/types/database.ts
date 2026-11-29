@@ -9,6 +9,8 @@ export interface Profile {
   target_year?: number;
   phone?: string;
   created_at: string;
+  last_active_at?: string;
+  total_active_minutes?: number;
 }
 
 export type Subject = 'Physics' | 'Chemistry' | 'Botany' | 'Zoology';

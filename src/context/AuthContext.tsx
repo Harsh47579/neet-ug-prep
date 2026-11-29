@@ -295,6 +295,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setUser(profile);
           setRole(profile.role);
           localStorage.setItem('neet_active_profile', JSON.stringify(profile));
+          if (typeof document !== 'undefined') {
+            document.cookie = `neet_session_active=${encodeURIComponent(profile.id)}; path=/; max-age=604800; SameSite=Lax`;
+            document.cookie = `sb_auth_role=${encodeURIComponent(profile.role)}; path=/; max-age=604800; SameSite=Lax`;
+          }
           await fetchTodos(profile.id);
           setIsLoading(false);
           return { success: true };
@@ -317,6 +321,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(mockProfile);
     setRole(mockProfile.role);
     localStorage.setItem('neet_active_profile', JSON.stringify(mockProfile));
+    if (typeof document !== 'undefined') {
+      document.cookie = `neet_session_active=${encodeURIComponent(mockProfile.id)}; path=/; max-age=604800; SameSite=Lax`;
+      document.cookie = `sb_auth_role=${encodeURIComponent(mockProfile.role)}; path=/; max-age=604800; SameSite=Lax`;
+    }
     await fetchTodos(mockProfile.id);
     setIsLoading(false);
     return { success: true };
@@ -331,6 +339,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
     localStorage.removeItem('neet_active_profile');
+    if (typeof document !== 'undefined') {
+      document.cookie = 'neet_session_active=; path=/; max-age=0; SameSite=Lax';
+      document.cookie = 'sb_auth_role=; path=/; max-age=0; SameSite=Lax';
+    }
     setUser(null);
     setRole(null);
     setTodos([]);

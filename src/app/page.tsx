@@ -1,239 +1,295 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { ThemeToggle } from '@/components/ThemeToggle';
-import { KaTexFormula } from '@/components/KaTexFormula';
 import { 
   Activity, 
-  ShieldCheck, 
   BookOpen, 
   Zap, 
-  Target, 
-  Award, 
-  Lock, 
-  ArrowRight, 
-  Database, 
-  Cpu, 
-  Feather,
-  Stethoscope,
-  Play,
-  FileText
+  Stethoscope, 
+  Play, 
+  FileText, 
+  Bot, 
+  ShieldCheck, 
+  Clock, 
+  CheckCircle2, 
+  HelpCircle, 
+  Database,
+  ArrowRight,
+  Sparkles,
+  Lock
 } from 'lucide-react';
 
 export default function HomePage() {
-  const { user, isSupabaseLive } = useAuth();
+  const { user, role, isLoading, isSupabaseLive } = useAuth();
+  const router = useRouter();
+
+  // If already authenticated, automatically redirect directly to /dashboard or /admin
+  useEffect(() => {
+    if (!isLoading && user) {
+      router.replace(role === 'admin' ? '/admin' : '/dashboard');
+    }
+  }, [isLoading, user, role, router]);
 
   return (
-    <div className="min-h-screen flex flex-col justify-between">
-      {/* Top Simple Landing Header */}
-      <header className="border-b border-neutral-200 dark:border-neutral-800 bg-white/80 dark:bg-neutral-900/80 backdrop-blur-md sticky top-0 z-40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold text-lg shadow-sm">
+    <div className="min-h-screen bg-slate-50 dark:bg-[#0c0d0e] text-neutral-900 dark:text-neutral-100 flex flex-col justify-between selection:bg-teal-500/20 antialiased">
+      
+      {/* TOP ACADEMIC PORTAL HEADER */}
+      <header className="border-b border-slate-200 dark:border-neutral-800 bg-white/90 dark:bg-neutral-900/90 backdrop-blur-md sticky top-0 z-40">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+          <Link href="/" className="flex items-center gap-3 group">
+            <div className="w-9 h-9 rounded-xl bg-teal-700 dark:bg-teal-600 text-white flex items-center justify-center font-bold text-lg shadow-xs group-hover:bg-teal-600 transition-colors">
               <Activity className="w-5 h-5" />
             </div>
-            <div className="leading-tight">
-              <span className="text-base font-bold text-neutral-900 dark:text-white flex items-center gap-1.5">
-                NEET <span className="text-emerald-600 dark:text-emerald-400">UG Prep</span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-semibold">
-                  Cohort 10
+            <div>
+              <div className="font-extrabold text-sm sm:text-base tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
+                <span>NEET UG</span>
+                <span className="text-teal-700 dark:text-teal-400 font-semibold">CBT Portal</span>
+                <span className="hidden sm:inline-block text-[10px] font-mono font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-neutral-700">
+                  Target 2027
                 </span>
-              </span>
+              </div>
             </div>
           </Link>
 
           <div className="flex items-center gap-3">
-            <div className="hidden sm:flex items-center gap-1.5 text-xs text-neutral-500 px-2 py-1 rounded bg-neutral-100 dark:bg-neutral-800">
-              <Database className={`w-3.5 h-3.5 ${isSupabaseLive ? 'text-emerald-500' : 'text-amber-500'}`} />
+            <div className="hidden md:flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-neutral-800/80 border border-slate-200 dark:border-neutral-700/60 font-mono">
+              <Database className={`w-3.5 h-3.5 ${isSupabaseLive ? 'text-teal-600 dark:text-teal-400' : 'text-amber-500'}`} />
               <span>{isSupabaseLive ? 'Supabase Live' : 'Local Persistence'}</span>
             </div>
+
             <ThemeToggle />
+
             <Link
-              href={user ? "/dashboard" : "/login"}
-              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition-colors shadow-xs"
+              href="/login"
+              className="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white font-semibold text-xs tracking-wide transition-all shadow-xs flex items-center gap-1.5"
             >
-              {user ? 'Enter App &rarr;' : 'Sign In'}
+              <Lock className="w-3.5 h-3.5" />
+              <span>Student / Admin Login</span>
             </Link>
           </div>
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-12">
-        {/* Hero Section */}
-        <div className="relative overflow-hidden rounded-3xl bg-neutral-900 text-white p-8 sm:p-12 border border-neutral-800 shadow-xl">
-          <div className="absolute inset-0 bg-[linear-gradient(to_right,#1f2937_1px,transparent_1px),linear-gradient(to_bottom,#1f2937_1px,transparent_1px)] bg-[size:4rem_4rem] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_0%,#000_70%,transparent_100%)] opacity-25" />
+      {/* MAIN CONTAINER */}
+      <main className="flex-1 max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-14 space-y-12 w-full">
+        
+        {/* HERO SECTION - Academic, Distraction-Free */}
+        <section className="relative overflow-hidden rounded-3xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 shadow-sm p-8 sm:p-12 text-center md:text-left">
+          <div className="absolute top-0 right-0 -mr-16 -mt-16 w-80 h-80 rounded-full bg-teal-500/5 dark:bg-teal-400/5 blur-3xl pointer-events-none" />
+          <div className="absolute bottom-0 left-0 -ml-16 -mb-16 w-80 h-80 rounded-full bg-indigo-500/5 dark:bg-indigo-400/5 blur-3xl pointer-events-none" />
 
           <div className="relative z-10 max-w-3xl space-y-6">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold">
-              <Zap className="w-3.5 h-3.5 fill-emerald-400" />
-              <span>Smooth Single-Page App &bull; Instant Client-Side Transitions</span>
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800/80 text-teal-800 dark:text-teal-300 text-xs font-semibold">
+              <ShieldCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+              <span>Standard NTA NEET UG Blueprint &bull; Strict 10-Student Cohort</span>
             </div>
 
-            <h1 className="text-3xl sm:text-5xl font-black tracking-tight leading-tight">
-              NEET UG Preparation & Cohort Intelligence Platform
+            <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-slate-900 dark:text-white leading-[1.15]">
+              NEET UG 2027 Practice & NTA-Pattern CBT Mock Portal
             </h1>
 
-            <p className="text-neutral-300 text-sm sm:text-base leading-relaxed">
-              Full-stack Next.js App Router application integrated with Supabase PostgreSQL. Features persistent App Shell navigation, zero fake data, anti-cheating browser proctoring, KaTeX equation rendering, and real user analytics.
+            <p className="text-slate-600 dark:text-slate-300 text-sm sm:text-base leading-relaxed max-w-2xl font-normal">
+              1,800+ Curated PYQs, Formula & Trick Drills, Clinical Story-Based Questions, and 10 Proctored Full-Length Mock Tests (720 Marks). Designed specifically for focused, zero-lag medical entrance examination preparation.
             </p>
 
-            <div className="flex flex-wrap gap-3 pt-2">
+            {/* ONLY Primary CTA Button: Student / Admin Login */}
+            <div className="flex flex-wrap items-center justify-center md:justify-start gap-3.5 pt-2">
               <Link
-                href="/dashboard"
+                href="/login"
                 prefetch={true}
-                className="px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-bold text-sm text-white flex items-center gap-2 shadow-lg transition-all"
+                className="px-6 py-3.5 rounded-xl bg-teal-700 hover:bg-teal-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white font-bold text-sm shadow-sm hover:shadow transition-all flex items-center gap-2"
               >
-                <BookOpen className="w-4 h-4" />
-                <span>Open Student Dashboard</span>
+                <Lock className="w-4 h-4 text-teal-200" />
+                <span>Student / Admin Login</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
+            </div>
 
-              <Link
-                href="/mock-test"
-                prefetch={true}
-                className="px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-bold text-sm text-white flex items-center gap-2 shadow-lg transition-all"
-              >
-                <Play className="w-4 h-4 fill-white" />
-                <span>10 Proctored Mock Tests</span>
-              </Link>
-
-              <Link
-                href="/cheatsheets"
-                prefetch={true}
-                className="px-4 py-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 font-medium text-sm text-neutral-200 border border-neutral-700 transition-colors"
-              >
-                High-Yield Cheatsheets
-              </Link>
+            {/* Trust Pill Bar */}
+            <div className="pt-4 flex flex-wrap items-center justify-center md:justify-start gap-4 text-xs text-slate-500 dark:text-slate-400 font-medium">
+              <div className="flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                <span>KaTeX 0.16 Math & Chemical Engine</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                <span>Zero-Lag Anti-Cheating Proctor</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                <span>Supabase SSR Authentication Guard</span>
+              </div>
             </div>
           </div>
-        </div>
+        </section>
 
-        {/* 3 Practice & Exam Engines Showcase */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <Link
-            href="/practice/formula"
-            prefetch={true}
-            className="p-6 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-amber-500 dark:hover:border-amber-500 transition-all shadow-xs group space-y-3"
-          >
-            <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 flex items-center justify-center">
-              <Zap className="w-5 h-5" />
-            </div>
-            <h3 className="text-base font-bold text-neutral-900 dark:text-white group-hover:text-amber-600 transition-colors">
-              Mode 1: Formula & Trick Practice
-            </h3>
-            <p className="text-xs text-neutral-500 leading-relaxed">
-              Filtered by Subject & Chapter. Instant answer verification and mnemonic shortcut formulas with KaTeX rendering.
-            </p>
-            <div className="text-xs font-semibold text-amber-600 inline-flex items-center gap-1 pt-1">
-              Start Formula Practice &rarr;
-            </div>
-          </Link>
-
-          <Link
-            href="/practice/story"
-            prefetch={true}
-            className="p-6 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-blue-500 dark:hover:border-blue-500 transition-all shadow-xs group space-y-3"
-          >
-            <div className="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center">
-              <Stethoscope className="w-5 h-5" />
-            </div>
-            <h3 className="text-base font-bold text-neutral-900 dark:text-white group-hover:text-blue-600 transition-colors">
-              Mode 2: Story & Clinical Cases
-            </h3>
-            <p className="text-xs text-neutral-500 leading-relaxed">
-              NCERT patient diagnostic cases, Assertion-Reason questions, and step-by-step diagnostic breakdown.
-            </p>
-            <div className="text-xs font-semibold text-blue-600 inline-flex items-center gap-1 pt-1">
-              Start Case Practice &rarr;
-            </div>
-          </Link>
-
-          <Link
-            href="/mock-test"
-            prefetch={true}
-            className="p-6 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-emerald-500 dark:hover:border-emerald-500 transition-all shadow-xs group space-y-3"
-          >
-            <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 flex items-center justify-center">
-              <Play className="w-5 h-5" />
-            </div>
-            <h3 className="text-base font-bold text-neutral-900 dark:text-white group-hover:text-emerald-600 transition-colors">
-              Mode 3: Proctored Mock Exam (720M)
-            </h3>
-            <p className="text-xs text-neutral-500 leading-relaxed">
-              Exact NTA pattern (180 questions, 3 hours). Fullscreen lock, tab switch detection, and 3-strike anti-cheating policy.
-            </p>
-            <div className="text-xs font-semibold text-emerald-600 inline-flex items-center gap-1 pt-1">
-              Explore 10 Mock Sets &rarr;
-            </div>
-          </Link>
-        </div>
-
-        {/* KaTeX High-Yield Formula Showcase */}
-        <div className="bg-white dark:bg-neutral-900 p-6 rounded-2xl border border-neutral-200 dark:border-neutral-800 shadow-xs space-y-4">
+        {/* 4 MEANINGFUL NEET ASPIRANT OVERVIEW CARDS */}
+        <section className="space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-base font-bold text-neutral-900 dark:text-white flex items-center gap-2">
-                <Cpu className="w-4 h-4 text-emerald-600" />
-                Ultra-Fast KaTeX Mathematical & Chemical Formula Engine
-              </h3>
-              <p className="text-xs text-neutral-500">
-                Lightweight zero-latency math rendering across all questions and cheatsheets
+              <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+                Core Examination Modules
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Four targeted preparation engines calibrated to NTA exam requirements (Authentication Required)
               </p>
             </div>
-            <span className="text-xs px-2 py-1 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 font-mono">
-              KaTeX 0.16
+            <span className="text-[11px] font-mono text-slate-400 uppercase tracking-wider hidden sm:inline">
+              Cohort Protected
             </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="p-4 rounded-xl bg-neutral-50 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700/80">
-              <span className="text-[10px] font-bold text-blue-600 uppercase">Physics &bull; Optics</span>
-              <div className="my-2 text-center text-sm">
-                <KaTexFormula math="\frac{1}{f} = (\mu - 1)\left(\frac{1}{R_1} - \frac{1}{R_2}\right)" block />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {/* Card 1: Formula Drills */}
+            <Link
+              href="/login?redirectedFrom=/practice/formula"
+              className="p-6 rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 hover:border-teal-500 dark:hover:border-teal-500 transition-all shadow-xs group flex flex-col justify-between space-y-4"
+            >
+              <div className="space-y-3">
+                <div className="w-11 h-11 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-800/60 flex items-center justify-center font-bold">
+                  <Zap className="w-5 h-5" />
+                </div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white group-hover:text-teal-700 dark:group-hover:text-teal-400 transition-colors">
+                  Formula & Short-Trick Drills
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed font-normal">
+                  Chapter-wise Physics & Chemistry rapid practice with instant formula reveals, mnemonics, and numerical shortcuts.
+                </p>
               </div>
-              <span className="text-[10px] text-neutral-400 block text-center">Lens Maker Formula</span>
-            </div>
 
-            <div className="p-4 rounded-xl bg-neutral-50 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700/80">
-              <span className="text-[10px] font-bold text-amber-600 uppercase">Chemistry &bull; Kinetics</span>
-              <div className="my-2 text-center text-sm">
-                <KaTexFormula math="k = A e^{-\frac{E_a}{RT}} \implies \ln k = \ln A - \frac{E_a}{RT}" block />
+              <div className="pt-2 border-t border-slate-100 dark:border-neutral-800/80 flex items-center justify-between text-xs font-semibold text-amber-600 dark:text-amber-400">
+                <span className="flex items-center gap-1">
+                  <Lock className="w-3 h-3" />
+                  Sign In to Practice
+                </span>
+                <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
               </div>
-              <span className="text-[10px] text-neutral-400 block text-center">Arrhenius Equation</span>
-            </div>
+            </Link>
 
-            <div className="p-4 rounded-xl bg-neutral-50 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700/80">
-              <span className="text-[10px] font-bold text-emerald-600 uppercase">Botany &bull; Photosynthesis</span>
-              <div className="my-2 text-center text-sm">
-                <KaTexFormula math="6\text{CO}_2 + 12\text{H}_2\text{O} \xrightarrow{h\nu} \text{C}_6\text{H}_{12}\text{O}_6 + 6\text{O}_2 + 6\text{H}_2\text{O}" block />
+            {/* Card 2: Story & Clinical Cases */}
+            <Link
+              href="/login?redirectedFrom=/practice/story"
+              className="p-6 rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 hover:border-teal-500 dark:hover:border-teal-500 transition-all shadow-xs group flex flex-col justify-between space-y-4"
+            >
+              <div className="space-y-3">
+                <div className="w-11 h-11 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800/60 flex items-center justify-center font-bold">
+                  <Stethoscope className="w-5 h-5" />
+                </div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white group-hover:text-teal-700 dark:group-hover:text-teal-400 transition-colors">
+                  NCERT Story & Clinical Cases
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed font-normal">
+                  Assertion-Reason, statement-based, and scenario questions with step-by-step diagnostic solutions and NCERT citations.
+                </p>
               </div>
-              <span className="text-[10px] text-neutral-400 block text-center">Calvin Cycle Net Stoichiometry</span>
-            </div>
 
-            <div className="p-4 rounded-xl bg-neutral-50 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700/80">
-              <span className="text-[10px] font-bold text-teal-600 uppercase">Zoology &bull; Respiration</span>
-              <div className="my-2 text-center text-sm">
-                <KaTexFormula math="\text{RQ} = \frac{\text{Volume of } \text{CO}_2 \text{ evolved}}{\text{Volume of } \text{O}_2 \text{ consumed}}" block />
+              <div className="pt-2 border-t border-slate-100 dark:border-neutral-800/80 flex items-center justify-between text-xs font-semibold text-blue-600 dark:text-blue-400">
+                <span className="flex items-center gap-1">
+                  <Lock className="w-3 h-3" />
+                  Sign In to Solve
+                </span>
+                <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
               </div>
-              <span className="text-[10px] text-neutral-400 block text-center">Respiratory Quotient</span>
-            </div>
+            </Link>
+
+            {/* Card 3: 10 Proctored Mock Tests */}
+            <Link
+              href="/login?redirectedFrom=/mock-test"
+              className="p-6 rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 hover:border-teal-500 dark:hover:border-teal-500 transition-all shadow-xs group flex flex-col justify-between space-y-4"
+            >
+              <div className="space-y-3">
+                <div className="w-11 h-11 rounded-xl bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-400 border border-teal-200 dark:border-teal-800/60 flex items-center justify-center font-bold">
+                  <Play className="w-5 h-5 fill-teal-700 dark:fill-teal-400" />
+                </div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white group-hover:text-teal-700 dark:group-hover:text-teal-400 transition-colors">
+                  10 Full-Length Mock Exams
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed font-normal">
+                  Exact 180-question NTA pattern (45 Physics, 45 Chemistry, 45 Botany, 45 Zoology | +4/-1 marking | 3-Hour strict timer).
+                </p>
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 dark:border-neutral-800/80 flex items-center justify-between text-xs font-semibold text-teal-700 dark:text-teal-400">
+                <span className="flex items-center gap-1">
+                  <Lock className="w-3 h-3" />
+                  Sign In to Attempt
+                </span>
+                <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
+              </div>
+            </Link>
+
+            {/* Card 4: Cheatsheets & AI Tutor */}
+            <Link
+              href="/login?redirectedFrom=/cheatsheets"
+              className="p-6 rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 hover:border-teal-500 dark:hover:border-teal-500 transition-all shadow-xs group flex flex-col justify-between space-y-4"
+            >
+              <div className="space-y-3">
+                <div className="w-11 h-11 rounded-xl bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400 border border-purple-200 dark:border-purple-800/60 flex items-center justify-center font-bold">
+                  <FileText className="w-5 h-5" />
+                </div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white group-hover:text-teal-700 dark:group-hover:text-teal-400 transition-colors">
+                  Cheatsheets & AI Tutor
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed font-normal">
+                  65+ high-yield cards (Reagents, Named Reactions, VSEPR, Mechanics, Meiosis) & Gemini 2.5 Flash Doubt Tutor.
+                </p>
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 dark:border-neutral-800/80 flex items-center justify-between text-xs font-semibold text-purple-600 dark:text-purple-400">
+                <span className="flex items-center gap-1">
+                  <Lock className="w-3 h-3" />
+                  Sign In to Revise
+                </span>
+                <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
+              </div>
+            </Link>
           </div>
-        </div>
+        </section>
+
+        {/* 10-SET CBT MOCK SCHEDULE OVERVIEW */}
+        <section className="p-6 sm:p-8 rounded-3xl bg-slate-100/80 dark:bg-neutral-850/60 border border-slate-200 dark:border-neutral-800 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <span className="text-xs font-bold text-teal-700 dark:text-teal-400 uppercase tracking-wider">
+                Full-Length Proctored Schedule
+              </span>
+              <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight mt-1">
+                10 Authentic NTA NEET UG Mock Sets (720 Marks)
+              </h2>
+            </div>
+            <span className="text-xs font-mono text-slate-500 bg-white dark:bg-neutral-800 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-neutral-700">
+              180 Qs &bull; 180 Mins &bull; +4/-1
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(num => (
+              <div
+                key={num}
+                className="p-3.5 rounded-xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700/80 text-center space-y-1 shadow-2xs"
+              >
+                <div className="text-[10px] uppercase font-bold text-slate-400">Set {num}</div>
+                <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                  {num <= 8 ? 'NTA Standard' : 'Grand Finale'}
+                </div>
+                <div className="text-[10px] text-teal-700 dark:text-teal-400 font-semibold flex items-center justify-center gap-1">
+                  <Lock className="w-2.5 h-2.5" />
+                  <span>Cohort Locked</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
       </main>
 
-      {/* Footer */}
-      <footer className="border-t border-neutral-200 dark:border-neutral-800 py-6 text-center text-xs text-neutral-500">
-        <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <div>
-            NEET UG Preparation Platform &bull; Built with Next.js App Router, Tailwind CSS, KaTeX & Supabase
-          </div>
-          <div className="text-neutral-400">
-            Strict 10-Student Cohort &bull; Real Database Integration
-          </div>
-        </div>
+      {/* FOOTER */}
+      <footer className="border-t border-slate-200 dark:border-neutral-800 py-6 text-center text-xs text-slate-500 dark:text-slate-400 bg-white dark:bg-neutral-900">
+        <p>NEET UG 2027 Medical Entrance Computer-Based Test (CBT) Preparation System.</p>
+        <p className="mt-1 text-[11px] text-slate-400">Strictly adheres to the latest National Medical Commission (NMC) core syllabus.</p>
       </footer>
     </div>
   );

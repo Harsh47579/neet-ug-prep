@@ -1,50 +1,121 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Subject, Question } from '@/types/database';
-import { fetchQuestions } from '@/lib/questionService';
-import { KaTexFormula } from '@/components/KaTexFormula';
+import { Subject, Difficulty, Question } from '@/types/database';
+import { useAuth } from '@/context/AuthContext';
+import { fetchQuestions, fetchChaptersForSubject, recordQuestionAttempt, toggleQuestionBookmark } from '@/lib/questionService';
+import { MathText } from '@/components/MathText';
 import { 
-  FileText, 
+  Stethoscope, 
   CheckCircle2, 
   XCircle, 
   ChevronLeft, 
   ChevronRight, 
   BookOpen, 
-  Stethoscope,
-  Database
+  RotateCcw,
+  Sparkles,
+  Database,
+  BookmarkCheck,
+  FileQuestion,
+  Star
 } from 'lucide-react';
 
 export default function StoryPracticePage() {
+  const { user } = useAuth();
+
+  // Filters
   const [selectedSubject, setSelectedSubject] = useState<Subject | 'All'>('All');
+  const [selectedChapter, setSelectedChapter] = useState<string>('All Chapters');
+  const [selectedDifficulty, setSelectedDifficulty] = useState<Difficulty | 'All'>('All');
+  const [pyqOnly, setPyqOnly] = useState<boolean>(false);
+
+  // Chapters list
+  const [availableChapters, setAvailableChapters] = useState<string[]>(['All Chapters']);
+
+  // Questions & Session state
   const [questions, setQuestions] = useState<Question[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
   const [selectedOptions, setSelectedOptions] = useState<Record<string, number>>({});
   const [isLoading, setIsLoading] = useState(true);
 
+  // Live session score
+  const [score, setScore] = useState({ correct: 0, attempted: 0, netMarks: 0 });
+
+  // Load dynamic chapters when subject changes
+  useEffect(() => {
+    async function loadChapters() {
+      const chaps = await fetchChaptersForSubject(selectedSubject);
+      setAvailableChapters(chaps);
+      setSelectedChapter('All Chapters');
+      setPage(1);
+    }
+    loadChapters();
+  }, [selectedSubject]);
+
+  const [bookmarkedIds, setBookmarkedIds] = useState<Record<string, boolean>>({});
+
+  // Load questions matching all filters (strictly story_based scenarios, limit 20 per page for ultra-fast mobile loading)
   useEffect(() => {
     async function loadData() {
       setIsLoading(true);
       const res = await fetchQuestions({
-        mode_type: 'story_based',
+        mode_type: 'story_based', // STRICT SEPARATION: Only authentic scenario, A-R & cases
         subject: selectedSubject,
-        page: 1,
-        pageSize: 50,
+        chapter: selectedChapter,
+        difficulty: selectedDifficulty,
+        is_pyq: pyqOnly ? true : 'all',
+        page,
+        pageSize: 20, // Lightweight mobile query pagination
       });
       setQuestions(res.questions);
+      setTotalPages(res.totalPages || 1);
+      setTotalCount(res.totalCount || 0);
       setCurrentIndex(0);
       setIsLoading(false);
     }
     loadData();
-  }, [selectedSubject]);
+  }, [selectedSubject, selectedChapter, selectedDifficulty, pyqOnly, page]);
 
   const currentQ = questions[currentIndex];
   const userChoice = currentQ ? selectedOptions[currentQ.id] : undefined;
   const isAnswered = userChoice !== undefined;
+  const isCorrect = isAnswered && userChoice === currentQ?.correct_option;
 
-  const handleSelectOption = (optIndex: number) => {
+  const handleToggleBookmark = async () => {
+    if (!currentQ) return;
+    const nextState = !bookmarkedIds[currentQ.id];
+    setBookmarkedIds(prev => ({ ...prev, [currentQ.id]: nextState }));
+    await toggleQuestionBookmark({ userId: user?.id, question: currentQ });
+  };
+
+  const handleSelectOption = async (optIndex: number) => {
     if (!currentQ || isAnswered) return;
+
     setSelectedOptions(prev => ({ ...prev, [currentQ.id]: optIndex }));
+
+    const right = optIndex === currentQ.correct_option;
+    setScore(prev => ({
+      attempted: prev.attempted + 1,
+      correct: right ? prev.correct + 1 : prev.correct,
+      netMarks: prev.netMarks + (right ? 4 : -1),
+    }));
+
+    // Persist answer immediately to Supabase
+    await recordQuestionAttempt({
+      userId: user?.id,
+      question: currentQ,
+      selectedOption: optIndex,
+      mode: 'story_based',
+    });
+  };
+
+  const handleResetSession = () => {
+    setSelectedOptions({});
+    setScore({ correct: 0, attempted: 0, netMarks: 0 });
+    setCurrentIndex(0);
   };
 
   return (
@@ -56,91 +127,187 @@ export default function StoryPracticePage() {
           <div className="flex items-center gap-2">
             <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 font-semibold border border-blue-300 dark:border-blue-800 flex items-center gap-1">
               <Stethoscope className="w-3.5 h-3.5 text-blue-600" />
-              Mode 2: Story & Case-Based Practice
+              Mode 2: Story, Assertion-Reason & Clinical Cases
             </span>
             <span className="text-xs text-neutral-400">
-              Live Database Queries
+              Entire 1,800 Question Pool
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-neutral-900 dark:text-white mt-1">
             NCERT Clinical Case Scenarios & Critical Deductions
           </h1>
           <p className="text-xs sm:text-sm text-neutral-500 dark:text-neutral-400 mt-1">
-            Master multi-step reasoning, patient diagnostic cases, and pedigree analysis matching modern NTA trends.
+            Master multi-step reasoning, pedigree analysis, and statement-based questions matching latest NTA trends.
           </p>
+        </div>
+
+        {/* Live Score Counter */}
+        <div className="flex items-center gap-3 bg-white dark:bg-neutral-900 p-2.5 px-4 rounded-2xl border border-neutral-200 dark:border-neutral-800 shadow-2xs text-xs">
+          <div>
+            <div className="text-[10px] text-neutral-400 uppercase font-semibold">Net Marks</div>
+            <div className={`font-mono font-bold text-base ${score.netMarks >= 0 ? 'text-emerald-600' : 'text-red-500'}`}>
+              {score.netMarks > 0 ? `+${score.netMarks}` : score.netMarks}
+            </div>
+          </div>
+          <div className="w-px h-6 bg-neutral-200 dark:bg-neutral-700" />
+          <div>
+            <div className="text-[10px] text-neutral-400 uppercase font-semibold">Accuracy</div>
+            <div className="font-mono font-bold text-base text-neutral-900 dark:text-white">
+              {score.attempted > 0 ? `${Math.round((score.correct / score.attempted) * 100)}%` : '0%'}
+            </div>
+          </div>
+          <div className="w-px h-6 bg-neutral-200 dark:bg-neutral-700" />
+          <div>
+            <div className="text-[10px] text-neutral-400 uppercase font-semibold">Solved</div>
+            <div className="font-mono font-bold text-base text-neutral-900 dark:text-white">
+              {score.correct}/{score.attempted}
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Subject Filter Bar */}
-      <div className="bg-white dark:bg-neutral-900 p-3 rounded-xl border border-neutral-200 dark:border-neutral-800 shadow-xs flex items-center gap-2 text-xs overflow-x-auto">
-        {(['All', 'Botany', 'Zoology', 'Chemistry', 'Physics'] as const).map(subj => (
-          <button
-            key={subj}
-            onClick={() => setSelectedSubject(subj)}
-            className={`px-3 py-1.5 rounded-lg font-semibold transition-colors ${
-              selectedSubject === subj
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200'
-            }`}
-          >
-            {subj}
-          </button>
-        ))}
+      {/* Filter Controls Bar */}
+      <div className="bg-white dark:bg-neutral-900 p-4 rounded-2xl border border-neutral-200 dark:border-neutral-800 shadow-xs space-y-3">
+        {/* Subject Pills */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
+          <span className="text-neutral-400 font-semibold shrink-0">Subject:</span>
+          {(['All', 'Botany', 'Zoology', 'Chemistry', 'Physics'] as const).map(subj => (
+            <button
+              key={subj}
+              onClick={() => setSelectedSubject(subj)}
+              className={`px-3 py-1.5 rounded-lg font-semibold shrink-0 transition-colors ${
+                selectedSubject === subj
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700'
+              }`}
+            >
+              {subj}
+            </button>
+          ))}
+        </div>
+
+        {/* Chapter, Difficulty & PYQ Row */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-neutral-100 dark:border-neutral-800 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Dynamic Chapter Dropdown */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-neutral-400 font-semibold">Chapter:</span>
+              <select
+                value={selectedChapter}
+                onChange={e => setSelectedChapter(e.target.value)}
+                className="max-w-[240px] px-2.5 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 font-medium focus:ring-2 focus:ring-blue-500 outline-none truncate"
+              >
+                {availableChapters.map(c => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Difficulty Filter */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-neutral-400 font-semibold">Difficulty:</span>
+              <select
+                value={selectedDifficulty}
+                onChange={e => setSelectedDifficulty(e.target.value as any)}
+                className="px-2.5 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 font-medium focus:ring-2 focus:ring-blue-500 outline-none"
+              >
+                <option value="All">All Difficulties</option>
+                <option value="Easy">Easy (Conceptual)</option>
+                <option value="Medium">Medium (Application)</option>
+                <option value="Hard">Hard (Assertion-Reason)</option>
+              </select>
+            </div>
+
+            {/* PYQ Toggle Button */}
+            <button
+              onClick={() => setPyqOnly(!pyqOnly)}
+              className={`px-3 py-1.5 rounded-lg font-semibold border flex items-center gap-1.5 transition-colors ${
+                pyqOnly
+                  ? 'bg-blue-100 dark:bg-blue-950/60 border-blue-400 text-blue-900 dark:text-blue-200'
+                  : 'bg-neutral-50 dark:bg-neutral-800 border-neutral-300 dark:border-neutral-700 text-neutral-600 dark:text-neutral-400'
+              }`}
+            >
+              <BookmarkCheck className={`w-3.5 h-3.5 ${pyqOnly ? 'text-blue-600' : 'text-neutral-400'}`} />
+              PYQ Only (2014–2025)
+            </button>
+          </div>
+
+          <div className="text-neutral-500 font-mono text-[11px]">
+            {questions.length} Scenarios Available
+          </div>
+        </div>
       </div>
 
       {/* Main Question Card */}
       {isLoading ? (
         <div className="py-24 text-center">
           <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="mt-3 text-xs text-neutral-500">Querying Supabase case questions...</p>
+          <p className="mt-3 text-xs text-neutral-500">Querying NCERT clinical cases...</p>
         </div>
       ) : questions.length === 0 ? (
         <div className="py-20 text-center bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 p-8 space-y-3">
           <Database className="w-10 h-10 text-neutral-400 mx-auto opacity-50" />
           <h3 className="text-sm font-bold text-neutral-800 dark:text-neutral-200">
-            No Case Studies Found in Database
+            No Questions Match These Filters
           </h3>
           <p className="text-xs text-neutral-500 max-w-md mx-auto">
-            Run the seeder script <code>node scripts/seedQuestions.js</code> to generate high-yield clinical case questions for Supabase.
+            Try switching to &quot;All Chapters&quot; or clearing filters to practice case studies across all subjects.
           </p>
+          <button
+            onClick={() => { setSelectedSubject('All'); setSelectedChapter('All Chapters'); setPyqOnly(false); setSelectedDifficulty('All'); }}
+            className="mt-2 px-4 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold"
+          >
+            Reset Filters
+          </button>
         </div>
       ) : (
         <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 p-6 sm:p-8 shadow-xs space-y-6">
           
-          {/* Question Metadata */}
+          {/* Top Question Metadata */}
           <div className="flex items-center justify-between text-xs pb-3 border-b border-neutral-100 dark:border-neutral-800">
-            <div className="flex items-center gap-2">
-              <span className="font-bold px-2 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200">
-                Case Study {currentIndex + 1} of {questions.length}
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-bold px-2.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 font-mono">
+                Scenario {currentIndex + 1} of {questions.length}
               </span>
               <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
                 {currentQ.subject}
               </span>
-              <span className="text-neutral-400">
+              <span className="text-neutral-500 text-[11px]">
                 &bull; {currentQ.chapter}
               </span>
               {currentQ.is_pyq && (
                 <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300">
-                  {currentQ.pyq_year}
+                  {currentQ.pyq_year || 'NEET PYQ'}
                 </span>
               )}
             </div>
 
-            <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-              {currentQ.difficulty} Case
-            </span>
-          </div>
+            <div className="flex items-center gap-2">
+              <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
+                currentQ.difficulty === 'Easy' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' :
+                currentQ.difficulty === 'Medium' ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300' :
+                'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
+              }`}>
+                {currentQ.difficulty}
+              </span>
 
-          {/* Scenario */}
-          <div className="p-5 rounded-xl bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200/80 dark:border-blue-900/50 text-sm sm:text-base text-neutral-900 dark:text-neutral-100 leading-relaxed whitespace-pre-line">
-            <KaTexFormula math={currentQ.question_text} />
-          </div>
-
-          {/* Options */}
-          <div className="space-y-3">
-            <div className="text-xs font-semibold text-neutral-500 uppercase tracking-wider">
-              Choose the Most Appropriate Clinical / Analytical Deduction:
+              <button
+                onClick={handleToggleBookmark}
+                className="p-1 rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+                title={bookmarkedIds[currentQ.id] ? "Starred in Bookmarks" : "Star / Bookmark Question"}
+              >
+                <Star className={`w-3.5 h-3.5 ${bookmarkedIds[currentQ.id] ? 'fill-amber-400 text-amber-400' : 'text-neutral-400'}`} />
+              </button>
             </div>
+          </div>
+
+          {/* Question Text with MathText */}
+          <div className="text-base sm:text-lg font-medium text-neutral-900 dark:text-neutral-100 leading-relaxed bg-neutral-50/50 dark:bg-neutral-850 p-4 rounded-xl border border-neutral-100 dark:border-neutral-800">
+            <MathText text={currentQ.question_text} block />
+          </div>
+
+          {/* Options Grid */}
+          <div className="space-y-3">
             {currentQ.options.map((opt, idx) => {
               const isSelected = userChoice === idx;
               const isRightAnswer = isAnswered && idx === currentQ.correct_option;
@@ -158,60 +325,106 @@ export default function StoryPracticePage() {
                   key={idx}
                   onClick={() => handleSelectOption(idx)}
                   disabled={isAnswered}
-                  className={`w-full p-4 rounded-xl border text-left text-xs sm:text-sm flex items-start justify-between gap-3 transition-all ${btnStyle}`}
+                  className={`w-full p-4 rounded-xl border text-left text-sm sm:text-base flex items-center justify-between transition-all ${btnStyle}`}
                 >
-                  <div className="flex items-start gap-3">
-                    <span className="w-6 h-6 rounded-md bg-white dark:bg-neutral-700 border border-neutral-300 dark:border-neutral-600 flex items-center justify-center font-bold text-xs text-neutral-700 dark:text-neutral-200 shrink-0 mt-0.5">
+                  <div className="flex items-center gap-3">
+                    <span className="w-7 h-7 rounded-lg bg-white dark:bg-neutral-700 border border-neutral-300 dark:border-neutral-600 flex items-center justify-center font-bold text-xs text-neutral-700 dark:text-neutral-200 shrink-0">
                       {String.fromCharCode(65 + idx)}
                     </span>
                     <span className="leading-relaxed">
-                      <KaTexFormula math={opt} />
+                      <MathText text={opt} />
                     </span>
                   </div>
 
                   {isRightAnswer && (
-                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
                   )}
                   {isWrongChoice && (
-                    <XCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+                    <XCircle className="w-5 h-5 text-red-500 shrink-0" />
                   )}
                 </button>
               );
             })}
           </div>
 
-          {/* Detailed Step-by-Step Solution */}
+          {/* Detailed Solution (Visible Once Answered) */}
           {isAnswered && (
-            <div className="p-5 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-xs sm:text-sm text-neutral-800 dark:text-neutral-200 space-y-3">
-              <div className="font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-2">
-                <BookOpen className="w-4 h-4 text-emerald-600" />
-                Step-by-Step Diagnostic & NCERT Breakdown:
+            <div className="p-4 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/60 space-y-2 text-xs sm:text-sm">
+              <div className="font-bold flex items-center gap-1.5 text-blue-900 dark:text-blue-300">
+                <BookOpen className="w-4 h-4 text-blue-600" />
+                NCERT Deductive Reasoning & Clinical Explanation:
               </div>
-              <div className="leading-relaxed whitespace-pre-line">
-                <KaTexFormula math={currentQ.detailed_solution} />
+              <div className="text-neutral-800 dark:text-neutral-200 leading-relaxed">
+                <MathText text={currentQ.detailed_solution} block />
               </div>
             </div>
           )}
 
           {/* Navigation Controls */}
-          <div className="pt-4 border-t border-neutral-100 dark:border-neutral-800 flex items-center justify-between">
-            <button
-              disabled={currentIndex === 0}
-              onClick={() => setCurrentIndex(c => c - 1)}
-              className="px-3.5 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 disabled:opacity-30 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-xs font-semibold flex items-center gap-1"
-            >
-              <ChevronLeft className="w-4 h-4" />
-              Previous Case
-            </button>
+          <div className="space-y-4 pt-6 border-t border-neutral-100 dark:border-neutral-800">
+            <div className="flex items-center justify-between">
+              <button
+                onClick={() => {
+                  if (currentIndex > 0) {
+                    setCurrentIndex(prev => prev - 1);
+                  } else if (page > 1) {
+                    setPage(prev => prev - 1);
+                  }
+                }}
+                disabled={currentIndex === 0 && page === 1}
+                className="px-4 py-2.5 rounded-xl border border-neutral-300 dark:border-neutral-700 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+              >
+                <ChevronLeft className="w-4 h-4" />
+                Previous Case
+              </button>
 
-            <button
-              disabled={currentIndex === questions.length - 1}
-              onClick={() => setCurrentIndex(c => c + 1)}
-              className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-30 text-white text-xs font-semibold flex items-center gap-1 shadow-xs"
-            >
-              Next Case
-              <ChevronRight className="w-4 h-4" />
-            </button>
+              <div className="text-center">
+                <span className="text-xs font-bold text-neutral-800 dark:text-neutral-200">
+                  Case {(page - 1) * 20 + currentIndex + 1}
+                </span>
+                <span className="text-[11px] text-neutral-400"> of {totalCount}</span>
+              </div>
+
+              <button
+                onClick={() => {
+                  if (currentIndex < questions.length - 1) {
+                    setCurrentIndex(prev => prev + 1);
+                  } else if (page < totalPages) {
+                    setPage(prev => prev + 1);
+                  }
+                }}
+                disabled={currentIndex === questions.length - 1 && page === totalPages}
+                className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-40 shadow-xs transition-colors"
+              >
+                Next Case
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Mobile / Tablet Batch Pagination Selector */}
+            {totalPages > 1 && (
+              <div className="flex items-center justify-between p-2.5 rounded-xl bg-neutral-100 dark:bg-neutral-800/60 text-xs text-neutral-600 dark:text-neutral-300">
+                <span className="text-[11px]">
+                  Batch {page} of {totalPages} (20/batch)
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    disabled={page <= 1}
+                    onClick={() => setPage(prev => Math.max(1, prev - 1))}
+                    className="px-2.5 py-1 rounded bg-white dark:bg-neutral-700 text-[11px] font-semibold disabled:opacity-40"
+                  >
+                    &larr; Prev 20
+                  </button>
+                  <button
+                    disabled={page >= totalPages}
+                    onClick={() => setPage(prev => Math.min(totalPages, prev + 1))}
+                    className="px-2.5 py-1 rounded bg-white dark:bg-neutral-700 text-[11px] font-semibold disabled:opacity-40"
+                  >
+                    Next 20 &rarr;
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

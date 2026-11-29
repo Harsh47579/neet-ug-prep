@@ -12,9 +12,12 @@
     "seed:chemistry": "node scripts/seedQuestions.js --subject=Chemistry --count=500",
     "seed:botany": "node scripts/seedQuestions.js --subject=Botany --count=500",
     "seed:zoology": "node scripts/seedQuestions.js --subject=Zoology --count=500",
-    "seed:all": "node scripts/seedQuestions.js --all"
+    "seed:all": "node scripts/seedQuestions.js --all",
+    "seed:story": "node scripts/seedStoryQuestions.js",
+    "seed:cheatsheets": "node scripts/seedCheatsheets.js"
   },
   "dependencies": {
+    "@google/genai": "^3.6.1",
     "@google/generative-ai": "^0.24.1",
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.48.1",
@@ -33,6 +36,7 @@
     "@types/node": "^22.13.4",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
+    "autoprefixer": "^10.7.1",
     "postcss": "^8.5.2",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.3"
