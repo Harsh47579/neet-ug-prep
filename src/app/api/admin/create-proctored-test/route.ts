@@ -142,33 +142,78 @@ export async function POST(request: Request) {
 
     const supabase = getSupabaseClient();
 
-    // 1. Resolve Target User IDs
-    let targetUserIds: string[] = [];
-    if (selectAll) {
-      if (supabase) {
+    // 1. Resolve Target User IDs & Emails
+    const targetStudents: { id: string; email?: string }[] = [];
+    const seenStudentIds = new Set<string>();
+
+    if (supabase) {
+      try {
         const { data: allProfiles } = await supabase
           .from('profiles')
-          .select('id, role')
-          .eq('role', 'student');
-        if (allProfiles && allProfiles.length > 0) {
-          targetUserIds = allProfiles.map(p => p.id);
+          .select('id, email, role');
+
+        const { data: authList } = await supabase.auth.admin.listUsers();
+        const authUsers = authList?.users || [];
+
+        if (selectAll) {
+          // Add all student profiles
+          allProfiles?.filter(p => p.role === 'student').forEach(p => {
+            if (!seenStudentIds.has(p.id)) {
+              seenStudentIds.add(p.id);
+              targetStudents.push({ id: p.id, email: p.email });
+            }
+          });
+
+          // Add all auth students
+          authUsers.forEach(u => {
+            const isStudent = u.user_metadata?.role !== 'admin' && u.email !== 'kradarsh005@gmail.com';
+            if (isStudent && !seenStudentIds.has(u.id)) {
+              seenStudentIds.add(u.id);
+              targetStudents.push({ id: u.id, email: u.email });
+            }
+          });
+        } else if (Array.isArray(userIds) && userIds.length > 0) {
+          userIds.forEach(uid => {
+            const prof = allProfiles?.find(p => p.id === uid || p.email?.toLowerCase() === uid.toLowerCase());
+            const authU = authUsers.find(u => u.id === uid || u.email?.toLowerCase() === uid.toLowerCase());
+
+            const resolvedId = authU?.id || prof?.id || uid;
+            const resolvedEmail = authU?.email || prof?.email;
+
+            if (!seenStudentIds.has(resolvedId)) {
+              seenStudentIds.add(resolvedId);
+              targetStudents.push({ id: resolvedId, email: resolvedEmail });
+            }
+
+            // Also map profile id if different from auth id
+            if (prof && prof.id !== resolvedId && !seenStudentIds.has(prof.id)) {
+              seenStudentIds.add(prof.id);
+              targetStudents.push({ id: prof.id, email: prof.email });
+            }
+          });
         }
+      } catch (e) {
+        console.warn('Error resolving students from Supabase:', e);
       }
-      if (targetUserIds.length === 0) {
-        // Fallback local cohort profiles
-        try {
-          const actPath = path.join(process.cwd(), 'data', 'cohort_activity.json');
-          if (fs.existsSync(actPath)) {
-            const actList = JSON.parse(fs.readFileSync(actPath, 'utf8'));
-            targetUserIds = actList.filter((u: any) => u.role !== 'admin').map((u: any) => u.id);
-          }
-        } catch (e) {}
-      }
-    } else if (Array.isArray(userIds) && userIds.length > 0) {
-      targetUserIds = userIds;
     }
 
-    if (targetUserIds.length === 0) {
+    // Fallback: cohort activity & standard roster if targetStudents is still empty
+    if (targetStudents.length === 0) {
+      try {
+        const actPath = path.join(process.cwd(), 'data', 'cohort_activity.json');
+        if (fs.existsSync(actPath)) {
+          const actList = JSON.parse(fs.readFileSync(actPath, 'utf8'));
+          actList.forEach((u: any) => {
+            if (u.role !== 'admin' && !seenStudentIds.has(u.id)) {
+              seenStudentIds.add(u.id);
+              targetStudents.push({ id: u.id, email: u.email });
+            }
+          });
+        }
+      } catch (e) {}
+    }
+
+    if (targetStudents.length === 0) {
       return NextResponse.json({ success: false, error: 'Please select at least one student to assign the test to.' }, { status: 400 });
     }
 
@@ -289,11 +334,12 @@ export async function POST(request: Request) {
 
     // 5. Create Assignments for each selected user
     const assignmentsToInsert: any[] = [];
-    targetUserIds.forEach(uId => {
+    targetStudents.forEach(st => {
       assignmentsToInsert.push({
         id: 'asg-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7),
         test_id: newTestRecord.id,
-        user_id: uId,
+        user_id: st.id,
+        student_email: st.email || '',
         status: 'pending',
         started_at: null,
         submitted_at: null,
@@ -310,12 +356,27 @@ export async function POST(request: Request) {
           .insert(assignmentsToInsert.map(a => ({
             test_id: a.test_id,
             user_id: a.user_id,
+            student_email: a.student_email,
             status: a.status,
             tab_switches: a.tab_switches,
             answers: a.answers,
           })));
       } catch (asgErr) {
         console.warn('Supabase assignments insert error:', asgErr);
+      }
+
+      // Robust database persistence: Store in Supabase cheatsheets as well
+      try {
+        await supabase.from('cheatsheets').insert({
+          subject: 'Physics',
+          chapter: 'AdminProctoredTestStore',
+          title: newTestRecord.id,
+          key_formulas: [JSON.stringify(newTestRecord)],
+          mnemonics: JSON.stringify(assignmentsToInsert),
+          ncert_highlights: newTestRecord.title,
+        });
+      } catch (backupErr) {
+        console.warn('Cheatsheet store backup error:', backupErr);
       }
     }
 
@@ -330,9 +391,9 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       success: true,
-      message: `Successfully created and assigned "${newTestRecord.title}" with 180 NCERT questions to ${targetUserIds.length} student(s)!`,
+      message: `Successfully created and assigned "${newTestRecord.title}" with 180 NCERT questions to ${targetStudents.length} student(s)!`,
       test: newTestRecord,
-      assignedCount: targetUserIds.length,
+      assignedCount: targetStudents.length,
       questionCount: questionIds.length,
     });
   } catch (error: any) {

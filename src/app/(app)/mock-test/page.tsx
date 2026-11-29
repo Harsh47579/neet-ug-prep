@@ -13,7 +13,10 @@ import {
   Play, 
   BookOpen, 
   Database,
-  ArrowRight
+  ArrowRight,
+  ShieldAlert,
+  Lock,
+  Sparkles
 } from 'lucide-react';
 
 const MOCK_SETS = [
@@ -33,6 +36,61 @@ export default function MockTestSelectorPage() {
   const { user } = useAuth();
   const [attempts, setAttempts] = useState<TestAttempt[]>([]);
   const [isLoadingAttempts, setIsLoadingAttempts] = useState(true);
+
+  // Assigned Proctored Test States
+  const [assignedTest, setAssignedTest] = useState<any | null>(null);
+  const [proctoredCountdown, setProctoredCountdown] = useState<{
+    hours: number;
+    minutes: number;
+    seconds: number;
+    isLive: boolean;
+  }>({ hours: 0, minutes: 0, seconds: 0, isLive: false });
+
+  // 10-Second polling for Assigned Proctored Tests
+  useEffect(() => {
+    if (!user?.id && !user?.email) return;
+    async function checkAssignedTests() {
+      try {
+        const uId = user?.id || '';
+        const uEmail = user?.email || '';
+        const res = await fetch(`/api/student/assigned-tests?userId=${encodeURIComponent(uId)}&email=${encodeURIComponent(uEmail)}`);
+        const json = await res.json();
+        if (json.success && json.activeTest) {
+          setAssignedTest(json.activeTest);
+        } else {
+          setAssignedTest(null);
+        }
+      } catch (e) {}
+    }
+
+    checkAssignedTests();
+    const interval = setInterval(checkAssignedTests, 10000);
+    return () => clearInterval(interval);
+  }, [user?.id, user?.email]);
+
+  // Second-by-second countdown for the assigned test
+  useEffect(() => {
+    if (!assignedTest?.scheduled_start_at) return;
+
+    const updateTestTimer = () => {
+      const startMs = new Date(assignedTest.scheduled_start_at).getTime();
+      const nowMs = Date.now();
+      const diff = startMs - nowMs;
+
+      if (diff <= 0) {
+        setProctoredCountdown({ hours: 0, minutes: 0, seconds: 0, isLive: true });
+      } else {
+        const h = Math.floor(diff / (1000 * 60 * 60));
+        const m = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
+        const s = Math.floor((diff % (1000 * 60)) / 1000);
+        setProctoredCountdown({ hours: h, minutes: m, seconds: s, isLive: false });
+      }
+    };
+
+    updateTestTimer();
+    const timer = setInterval(updateTestTimer, 1000);
+    return () => clearInterval(timer);
+  }, [assignedTest]);
 
   // Fetch real attempts for the student from Supabase
   useEffect(() => {
@@ -70,6 +128,74 @@ export default function MockTestSelectorPage() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+      
+      {/* HIGH VISIBILITY ASSIGNED PROCTORED TEST CARD */}
+      {assignedTest && (
+        <div className={`rounded-2xl p-6 border shadow-xl transition-all ${
+          proctoredCountdown.isLive
+            ? 'bg-gradient-to-r from-red-600 via-rose-600 to-indigo-800 text-white border-red-400 ring-4 ring-red-500/25 animate-in fade-in slide-in-from-top-4'
+            : 'bg-gradient-to-r from-indigo-950 via-indigo-900 to-purple-950 text-white border-indigo-500/50 shadow-indigo-950/30 animate-in fade-in'
+        }`}>
+          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
+            <div className="flex items-start sm:items-center gap-4">
+              <div className="w-14 h-14 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center shrink-0 border border-white/20 shadow-inner">
+                <ShieldAlert className="w-8 h-8 text-white animate-pulse" />
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                    proctoredCountdown.isLive
+                      ? 'bg-white text-red-700 animate-pulse'
+                      : 'bg-amber-400 text-black font-extrabold'
+                  }`}>
+                    {proctoredCountdown.isLive ? '● Live Proctored NEET-UG Test Assigned by Admin' : 'Upcoming Scheduled Proctored Test'}
+                  </span>
+                  <span className="text-xs text-white/80 font-mono">180 Questions (720 Marks)</span>
+                  <span className="text-xs text-white/60">&bull;</span>
+                  <span className="text-xs text-white/80">3 Hours Strictly Proctored</span>
+                </div>
+                <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
+                  {assignedTest.title}
+                </h2>
+                <p className="text-xs text-white/85 max-w-2xl leading-relaxed">
+                  Admin-triggered examination with mandatory full-screen lockdown, 3-strike tab-switch detection, and automatic mistake notebook logging.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 w-full md:w-auto shrink-0 justify-between md:justify-end border-t md:border-t-0 pt-3 md:pt-0 border-white/15">
+              {!proctoredCountdown.isLive && (
+                <div className="text-left md:text-right">
+                  <div className="text-[10px] uppercase font-bold text-white/70">Scheduled Start In</div>
+                  <div className="font-mono text-base font-extrabold text-amber-300">
+                    {proctoredCountdown.hours.toString().padStart(2, '0')}:
+                    {proctoredCountdown.minutes.toString().padStart(2, '0')}:
+                    {proctoredCountdown.seconds.toString().padStart(2, '0')}
+                  </div>
+                </div>
+              )}
+
+              {proctoredCountdown.isLive ? (
+                <Link
+                  href={`/proctored-test/${assignedTest.test_id}`}
+                  className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-white hover:bg-neutral-100 text-red-700 font-black text-sm flex items-center justify-center gap-2 shadow-2xl hover:scale-105 active:scale-95 transition-all text-center"
+                >
+                  <Play className="w-4 h-4 fill-red-700 text-red-700" />
+                  <span>Enter 3-Hour Proctored Exam Hall</span>
+                </Link>
+              ) : (
+                <button
+                  disabled
+                  className="w-full sm:w-auto px-5 py-3 rounded-xl bg-white/20 text-white/70 font-bold text-xs flex items-center justify-center gap-2 cursor-not-allowed border border-white/20"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Unlocks at {new Date(assignedTest.scheduled_start_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
       
       {/* Header Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between pb-6 border-b border-neutral-200 dark:border-neutral-800 gap-4">

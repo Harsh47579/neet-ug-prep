@@ -88,6 +88,38 @@ export async function GET(request: Request) {
           questions = test.question_ids.map((qid: string) => qMap.get(qid)).filter(Boolean);
         }
       }
+
+      // Check cheatsheets fallback store if admin_tests table does not exist
+      if (!test) {
+        const { data: storeRows } = await supabase
+          .from('cheatsheets')
+          .select('*')
+          .eq('chapter', 'AdminProctoredTestStore')
+          .eq('title', testId)
+          .maybeSingle();
+
+        if (storeRows) {
+          const testObj = typeof storeRows.key_formulas?.[0] === 'string' ? JSON.parse(storeRows.key_formulas[0]) : storeRows.key_formulas?.[0];
+          const asgList = typeof storeRows.mnemonics === 'string' ? JSON.parse(storeRows.mnemonics) : storeRows.mnemonics;
+          if (testObj) test = testObj;
+          if (Array.isArray(asgList)) {
+            assignment = asgList.find((a: any) => a.user_id === userId || a.student_email === userId);
+          }
+
+          if (test && Array.isArray(test.question_ids) && test.question_ids.length > 0) {
+            const { data: qData } = await supabase
+              .from('questions')
+              .select('*')
+              .in('id', test.question_ids);
+
+            if (qData && qData.length > 0) {
+              const qMap = new Map<string, any>();
+              qData.forEach(q => qMap.set(q.id, q));
+              questions = test.question_ids.map((qid: string) => qMap.get(qid)).filter(Boolean);
+            }
+          }
+        }
+      }
     } catch (e) {
       console.warn('Error fetching proctored test from Supabase:', e);
     }

@@ -28,6 +28,27 @@ export async function GET() {
       if (aRes.data) attempts = aRes.data;
       if (tRes.data) todos = tRes.data;
       if (mRes.data) mistakes = mRes.data;
+
+      // Also ensure all registered auth student accounts are included
+      try {
+        const { data: authList } = await supabase.auth.admin.listUsers();
+        if (authList?.users) {
+          authList.users.forEach(u => {
+            if (u.user_metadata?.role !== 'admin' && u.email !== 'kradarsh005@gmail.com') {
+              const exists = profiles.some(p => p.id === u.id || p.email?.toLowerCase() === u.email?.toLowerCase());
+              if (!exists) {
+                profiles.push({
+                  id: u.id,
+                  full_name: u.user_metadata?.full_name || u.email?.split('@')[0] || 'Student',
+                  email: u.email || '',
+                  role: 'student',
+                  created_at: u.created_at,
+                });
+              }
+            }
+          });
+        }
+      } catch (e) {}
     } catch (e) {
       console.warn('Supabase cohort query error:', e);
     }

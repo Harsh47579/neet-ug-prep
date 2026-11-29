@@ -39,26 +39,47 @@ function getSupabaseClient() {
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const userId = searchParams.get('userId');
+  const userEmail = (searchParams.get('email') || searchParams.get('userEmail') || '').toLowerCase().trim();
 
-  if (!userId) {
-    return NextResponse.json({ success: false, error: 'Missing userId' }, { status: 400 });
+  if (!userId && !userEmail) {
+    return NextResponse.json({ success: false, error: 'Missing userId or email' }, { status: 400 });
   }
 
   const supabase = getSupabaseClient();
   let assignedTests: any[] = [];
 
-  // 1. Try Supabase
+  // Match helper
+  const matchesStudent = (asgUserId: string, asgEmail?: string) => {
+    if (userId && asgUserId === userId) return true;
+    if (userEmail && asgEmail && asgEmail.toLowerCase() === userEmail) return true;
+    if (userEmail && asgUserId && asgUserId.toLowerCase() === userEmail) return true;
+    // Handle utkarsh / utkarsk typo aliases
+    if (userEmail && (userEmail.includes('utkarsh06goal') || userEmail.includes('utkarsk06goal'))) {
+      if (asgEmail && (asgEmail.includes('utkarsh06goal') || asgEmail.includes('utkarsk06goal'))) return true;
+      if (asgUserId && (asgUserId.includes('utkarsh06goal') || asgUserId.includes('utkarsk06goal'))) return true;
+    }
+    return false;
+  };
+
+  // 1. Try Supabase admin_test_assignments & admin_tests
   if (supabase) {
     try {
-      const { data: assignments, error: aErr } = await supabase
+      let query = supabase
         .from('admin_test_assignments')
         .select('*')
-        .eq('user_id', userId)
         .in('status', ['pending', 'in_progress']);
+
+      if (userId) {
+        query = query.or(`user_id.eq.${userId},student_email.ilike.%${userEmail}%`);
+      } else if (userEmail) {
+        query = query.ilike('student_email', `%${userEmail}%`);
+      }
+
+      const { data: assignments } = await query;
 
       if (assignments && assignments.length > 0) {
         const testIds = assignments.map(a => a.test_id);
-        const { data: tests, error: tErr } = await supabase
+        const { data: tests } = await supabase
           .from('admin_tests')
           .select('*')
           .in('id', testIds)
@@ -88,13 +109,58 @@ export async function GET(request: Request) {
         }
       }
     } catch (e) {
-      console.warn('Error fetching student assigned tests from Supabase:', e);
+      console.warn('Error fetching student assigned tests from Supabase admin_tests:', e);
+    }
+
+    // 1b. Robust database store fallback: Supabase cheatsheets table
+    if (assignedTests.length === 0) {
+      try {
+        const { data: storeRows } = await supabase
+          .from('cheatsheets')
+          .select('*')
+          .eq('chapter', 'AdminProctoredTestStore');
+
+        if (storeRows && storeRows.length > 0) {
+          storeRows.forEach((row: any) => {
+            try {
+              const testObj = typeof row.key_formulas?.[0] === 'string' ? JSON.parse(row.key_formulas[0]) : row.key_formulas?.[0];
+              const asgList = typeof row.mnemonics === 'string' ? JSON.parse(row.mnemonics) : row.mnemonics;
+
+              if (testObj && Array.isArray(asgList)) {
+                const myAsg = asgList.find((a: any) => 
+                  matchesStudent(a.user_id, a.student_email) && 
+                  (a.status === 'pending' || a.status === 'in_progress')
+                );
+
+                if (myAsg) {
+                  assignedTests.push({
+                    assignment_id: myAsg.id,
+                    test_id: testObj.id,
+                    title: testObj.title,
+                    scheduled_start_at: testObj.scheduled_start_at,
+                    duration_minutes: testObj.duration_minutes || 180,
+                    question_count: Array.isArray(testObj.question_ids) ? testObj.question_ids.length : 180,
+                    status: myAsg.status,
+                    started_at: myAsg.started_at,
+                    tab_switches: myAsg.tab_switches || 0,
+                  });
+                }
+              }
+            } catch (pErr) {}
+          });
+        }
+      } catch (storeErr) {
+        console.warn('Cheatsheet store lookup note:', storeErr);
+      }
     }
   }
 
   // 2. Fallback to local files if Supabase has none
   if (assignedTests.length === 0) {
-    const localAssignments = getLocalAssignments().filter(a => a.user_id === userId && (a.status === 'pending' || a.status === 'in_progress'));
+    const localAssignments = getLocalAssignments().filter(a => 
+      matchesStudent(a.user_id, a.student_email) && 
+      (a.status === 'pending' || a.status === 'in_progress')
+    );
     if (localAssignments.length > 0) {
       const localTests = getLocalTests();
       const testMap = new Map<string, any>();

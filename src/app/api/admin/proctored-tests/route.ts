@@ -67,6 +67,25 @@ export async function GET() {
       if (tRes.data) testsList = tRes.data;
       if (aRes.data) assignmentsList = aRes.data;
       if (pRes.data) profilesList = pRes.data;
+
+      // Fallback to Supabase cheatsheets store if admin_tests is not yet populated
+      if (testsList.length === 0) {
+        const { data: storeRows } = await supabase
+          .from('cheatsheets')
+          .select('*')
+          .eq('chapter', 'AdminProctoredTestStore');
+
+        if (storeRows && storeRows.length > 0) {
+          storeRows.forEach((row: any) => {
+            try {
+              const testObj = typeof row.key_formulas?.[0] === 'string' ? JSON.parse(row.key_formulas[0]) : row.key_formulas?.[0];
+              const asgList = typeof row.mnemonics === 'string' ? JSON.parse(row.mnemonics) : row.mnemonics;
+              if (testObj) testsList.push(testObj);
+              if (Array.isArray(asgList)) assignmentsList.push(...asgList);
+            } catch (pErr) {}
+          });
+        }
+      }
     } catch (e) {
       console.warn('Error querying admin proctored tests from Supabase:', e);
     }
@@ -129,6 +148,7 @@ export async function DELETE(request: Request) {
       try {
         await supabase.from('admin_tests').delete().eq('id', testId);
         await supabase.from('admin_test_assignments').delete().eq('test_id', testId);
+        await supabase.from('cheatsheets').delete().eq('chapter', 'AdminProctoredTestStore').eq('title', testId);
       } catch (e) {}
     }
 

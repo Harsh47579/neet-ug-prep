@@ -92,10 +92,12 @@ export default function StudentDashboardPage() {
 
   // 10-Second polling for Assigned Proctored Tests
   useEffect(() => {
-    if (!user?.id) return;
+    if (!user?.id && !user?.email) return;
     async function checkAssignedTests() {
       try {
-        const res = await fetch(`/api/student/assigned-tests?userId=${encodeURIComponent(user!.id)}`);
+        const uId = user?.id || '';
+        const uEmail = user?.email || '';
+        const res = await fetch(`/api/student/assigned-tests?userId=${encodeURIComponent(uId)}&email=${encodeURIComponent(uEmail)}`);
         const json = await res.json();
         if (json.success && json.activeTest) {
           setAssignedTest(json.activeTest);
@@ -108,7 +110,7 @@ export default function StudentDashboardPage() {
     checkAssignedTests();
     const interval = setInterval(checkAssignedTests, 10000);
     return () => clearInterval(interval);
-  }, [user?.id]);
+  }, [user?.id, user?.email]);
 
   // Second-by-second countdown for the assigned test
   useEffect(() => {
@@ -430,7 +432,7 @@ export default function StudentDashboardPage() {
                   className="px-5 py-3 rounded-xl bg-white text-red-700 hover:bg-neutral-100 font-black text-xs sm:text-sm flex items-center gap-2 shadow-xl hover:scale-105 transition-all"
                 >
                   <Play className="w-4 h-4 fill-red-700 text-red-700" />
-                  <span>Start Exam Now</span>
+                  <span>Enter 3-Hour Proctored Exam Hall</span>
                 </Link>
               ) : (
                 <button
