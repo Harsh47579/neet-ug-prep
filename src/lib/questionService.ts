@@ -68,40 +68,33 @@ export const CHAPTERS_BY_SUBJECT: Record<Subject, string[]> = {
   ],
 };
 
-// Generate Authentic Fallback Mock Test Questions (180 Questions: 45 Phys, 45 Chem, 45 Bot, 45 Zoo)
-export function generateMockQuestions(setId: number): Question[] {
-  const subjects: Subject[] = ['Physics', 'Chemistry', 'Botany', 'Zoology'];
-  const questions: Question[] = [];
+// Strip artificial bracket prefixes like "[Chapter • Q123]" or "**[Chapter • Q123]**"
+export function cleanQuestionText(text: string): string {
+  if (!text) return '';
+  return text.replace(/^(\*\*\[.*?\]\*\*|\*\*\[.*?\]|\[.*?\])\s*/, '').trim();
+}
 
-  subjects.forEach(subj => {
-    const chapters = CHAPTERS_BY_SUBJECT[subj].filter(c => c !== 'All Chapters');
-    for (let i = 1; i <= 45; i++) {
-      const chapter = chapters[(i - 1) % chapters.length];
-      const qNum = (subjects.indexOf(subj) * 45) + i;
-      questions.push({
-        id: `mock-${setId}-${subj.toLowerCase()}-${i}`,
-        subject: subj,
-        chapter,
-        difficulty: i <= 15 ? 'Easy' : i <= 35 ? 'Medium' : 'Hard',
-        mode_type: 'mock_test',
-        mock_set_number: setId,
-        is_pyq: i % 4 === 0,
-        pyq_year: i % 4 === 0 ? `NEET 202${(i % 5) + 1}` : null,
-        question_text: `[Q${qNum} • ${subj} • ${chapter}]\nWhat is the expected outcome when analyzing the principle of ${chapter.toLowerCase()} under standard conditions according to NCERT syllabus?`,
-        options: [
-          `Option A: Primary state proportional to direct factor`,
-          `Option B: Inverse equilibrium state governed by constant`,
-          `Option C: Stationary boundary condition with zero net flux`,
-          `Option D: Exponential attenuation dependent on active gradient`
-        ],
-        correct_option: (i % 4),
-        detailed_solution: `According to NCERT ${subj} curriculum for ${chapter}, the relation holds directly where the primary state is verified experimentally.`,
-        formula_or_trick: `Shortcut Key for ${chapter}: Recall the fundamental conservation principle to eliminate inverse options.`
-      });
-    }
-  });
+// Normalize question text for deduplication
+export function normalizeQuestionText(text: string): string {
+  return cleanQuestionText(text)
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
 
-  return questions;
+// In-Memory Zero-Repeat Guarantee: Deduplicate an array of questions
+export function deduplicateQuestions(questions: Question[]): Question[] {
+  const seen = new Set<string>();
+  const result: Question[] = [];
+  for (const q of questions) {
+    const norm = normalizeQuestionText(q.question_text);
+    if (!norm || seen.has(norm)) continue;
+    seen.add(norm);
+    result.push({
+      ...q,
+      question_text: cleanQuestionText(q.question_text),
+    });
+  }
+  return result;
 }
 
 // Fetch Dynamic Chapters for Subject
@@ -164,8 +157,9 @@ export async function fetchQuestions({
     const res = await fetch(`/api/questions?${params.toString()}`);
     const json = await res.json();
     if (json.success && Array.isArray(json.questions)) {
+      const deduped = deduplicateQuestions(json.questions);
       return {
-        questions: json.questions,
+        questions: deduped,
         totalCount: json.totalCount,
         page: json.page,
         totalPages: json.totalPages,

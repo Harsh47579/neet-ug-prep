@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
-import { generateMockQuestions, submitTestAttempt } from '@/lib/questionService';
+import { submitTestAttempt } from '@/lib/questionService';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase/client';
 import { Question, Subject, TestAttempt, SubmissionType } from '@/types/database';
 import { MathText } from '@/components/MathText';
@@ -80,11 +80,16 @@ export default function MockExamEnginePage() {
     savedAt: number;
   } | null>(null);
 
-  // Check for saved in-progress backup on mount
+  // Check for saved in-progress backup on mount (purge obsolete template backups)
   useEffect(() => {
     try {
       const raw = localStorage.getItem(backupKey);
       if (raw) {
+        // If backup contains obsolete dummy questions, purge it immediately
+        if (raw.includes('expected outcome when analyzing') || (raw.includes('mock-') && raw.includes('-physics-'))) {
+          localStorage.removeItem(backupKey);
+          return;
+        }
         const parsed = JSON.parse(raw);
         if (parsed && parsed.timeRemaining > 15 && Object.keys(parsed.answers || {}).length > 0) {
           setSavedBackup(parsed);
@@ -116,60 +121,108 @@ export default function MockExamEnginePage() {
 
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Fetch real questions for this mock set from Supabase
+  // Fetch strictly REAL questions for this mock set from Supabase or verified dataset
   useEffect(() => {
     async function loadQuestions() {
       setIsLoadingQuestions(true);
+
+      const subjects: Subject[] = ['Physics', 'Chemistry', 'Botany', 'Zoology'];
+      const cleanText = (t: string) => (t || '').replace(/^(\*\*\[.*?\]\*\*|\*\*\[.*?\]|\[.*?\])\s*/, '').trim();
+      const normKey = (t: string) => cleanText(t).toLowerCase().replace(/[^a-z0-9]/g, '');
+
+      // 1. First attempt: Direct from live Supabase
       if (isSupabaseConfigured && supabase) {
         try {
-          const { data, error } = await supabase
-            .from('questions')
-            .select('*')
-            .eq('mock_set_number', setId)
-            .order('id', { ascending: true });
+          const orderedQuestions: Question[] = [];
 
-          if (!error && data && data.length > 0) {
-            let fullList = [...(data as Question[])];
-            const subjects: Subject[] = ['Physics', 'Chemistry', 'Botany', 'Zoology'];
+          for (const s of subjects) {
+            const { data, error } = await supabase
+              .from('questions')
+              .select('*')
+              .eq('subject', s)
+              .order('id', { ascending: true });
 
-            // Guarantee every subject has 45 questions (e.g., Sets 9 & 10 backfill from pool)
-            for (const s of subjects) {
-              const currentCount = fullList.filter(q => q.subject === s).length;
-              if (currentCount < 45) {
-                const deficit = 45 - currentCount;
-                const { data: filler } = await supabase
-                  .from('questions')
-                  .select('*')
-                  .eq('subject', s)
-                  .limit(deficit);
-                if (filler && filler.length > 0) {
-                  fullList.push(...(filler as Question[]));
+            if (!error && data && data.length > 0) {
+              const seen = new Set<string>();
+              const uniquePool: Question[] = [];
+              for (const item of data as Question[]) {
+                const k = normKey(item.question_text);
+                if (!k || seen.has(k) || k.includes('expectedoutcomewhenanalyzing')) continue;
+                seen.add(k);
+                uniquePool.push({
+                  ...item,
+                  question_text: cleanText(item.question_text),
+                });
+              }
+
+              // Slicing for this specific setId:
+              const offset = ((setId - 1) * 45) % Math.max(1, uniquePool.length);
+              for (let i = 0; i < 45; i++) {
+                const picked = uniquePool[(offset + i) % uniquePool.length];
+                if (picked) {
+                  orderedQuestions.push({
+                    ...picked,
+                    mock_set_number: setId,
+                  });
                 }
               }
             }
+          }
 
-            // Organize into exact 180-question NTA sequence: 45 Phys, 45 Chem, 45 Bot, 45 Zoo
-            const orderedQuestions = [
-              ...fullList.filter(q => q.subject === 'Physics').slice(0, 45),
-              ...fullList.filter(q => q.subject === 'Chemistry').slice(0, 45),
-              ...fullList.filter(q => q.subject === 'Botany').slice(0, 45),
-              ...fullList.filter(q => q.subject === 'Zoology').slice(0, 45),
-            ];
-
-            if (orderedQuestions.length === 180) {
-              setQuestions(orderedQuestions);
-              setIsLoadingQuestions(false);
-              return;
-            }
+          if (orderedQuestions.length === 180) {
+            setQuestions(orderedQuestions);
+            setIsLoadingQuestions(false);
+            return;
           }
         } catch (e) {
-          console.warn('Supabase query error, fallback to generated set:', e);
+          console.warn('Supabase query error in mock-test, falling back to verified API:', e);
         }
       }
 
-      // High-yield authentic question set matching NTA pattern
-      const generated = generateMockQuestions(setId);
-      setQuestions(generated);
+      // 2. Second attempt: Fetch from /api/questions (which contains verified seed dataset)
+      try {
+        const res = await fetch('/api/questions?pageSize=1000');
+        const json = await res.json();
+        if (json.success && Array.isArray(json.questions)) {
+          const allPool: Question[] = json.questions;
+          const orderedQuestions: Question[] = [];
+
+          for (const s of subjects) {
+            const subjectQuestions = allPool.filter(q => q.subject === s);
+            const seen = new Set<string>();
+            const uniquePool: Question[] = [];
+            for (const item of subjectQuestions) {
+              const k = normKey(item.question_text);
+              if (!k || seen.has(k) || k.includes('expectedoutcomewhenanalyzing')) continue;
+              seen.add(k);
+              uniquePool.push({
+                ...item,
+                question_text: cleanText(item.question_text),
+              });
+            }
+
+            const offset = ((setId - 1) * 45) % Math.max(1, uniquePool.length);
+            for (let i = 0; i < 45; i++) {
+              const picked = uniquePool[(offset + i) % uniquePool.length];
+              if (picked) {
+                orderedQuestions.push({
+                  ...picked,
+                  mock_set_number: setId,
+                });
+              }
+            }
+          }
+
+          if (orderedQuestions.length === 180) {
+            setQuestions(orderedQuestions);
+            setIsLoadingQuestions(false);
+            return;
+          }
+        }
+      } catch (err) {
+        console.error('Failed to load real mock questions:', err);
+      }
+
       setIsLoadingQuestions(false);
     }
 

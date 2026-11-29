@@ -3,6 +3,30 @@ import { createClient } from '@supabase/supabase-js';
 import fs from 'fs';
 import path from 'path';
 
+// Helper to clean bracket prefixes like [Rotational Motion • Q123]
+function cleanQuestion(q: any) {
+  if (!q || !q.question_text) return q;
+  return {
+    ...q,
+    question_text: q.question_text.replace(/^(\*\*\[.*?\]\*\*|\*\*\[.*?\]|\[.*?\])\s*/, '').trim(),
+  };
+}
+
+// In-memory deduplicator for safe API output
+function deduplicateList(items: any[]): any[] {
+  const seen = new Set<string>();
+  const out = [];
+  for (const item of items) {
+    if (!item || !item.question_text) continue;
+    const cleaned = cleanQuestion(item);
+    const norm = cleaned.question_text.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!norm || seen.has(norm)) continue;
+    seen.add(norm);
+    out.push(cleaned);
+  }
+  return out;
+}
+
 // Helper to get local questions fallback
 function getLocalQuestions(): any[] {
   try {
@@ -90,12 +114,13 @@ export async function GET(request: Request) {
         .range(from, to);
 
       if (!error && data && data.length > 0) {
+        const cleanData = deduplicateList(data);
         return NextResponse.json({
           success: true,
-          questions: data,
-          totalCount: count || data.length,
+          questions: cleanData,
+          totalCount: count || cleanData.length,
           page,
-          totalPages: Math.ceil((count || data.length) / pageSize),
+          totalPages: Math.ceil((count || cleanData.length) / pageSize),
         });
       }
     } catch (e) {
