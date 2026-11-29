@@ -15,8 +15,8 @@ import {
   BookOpen, 
   RotateCcw,
   Sparkles,
-  ArrowRight,
-  Filter
+  Filter,
+  Database
 } from 'lucide-react';
 
 export default function FormulaPracticePage() {
@@ -28,10 +28,9 @@ export default function FormulaPracticePage() {
   const [showTricks, setShowTricks] = useState<Record<string, boolean>>({});
   const [isLoading, setIsLoading] = useState(true);
 
-  // Running stats for session
+  // Live session score
   const [score, setScore] = useState({ correct: 0, attempted: 0 });
 
-  // Load questions with paginated/filtered queries
   useEffect(() => {
     async function loadData() {
       setIsLoading(true);
@@ -55,7 +54,7 @@ export default function FormulaPracticePage() {
   const isCorrect = isAnswered && userChoice === currentQ?.correct_option;
 
   const handleSelectOption = (optIndex: number) => {
-    if (!currentQ || isAnswered) return; // Prevent re-selection once attempted
+    if (!currentQ || isAnswered) return;
     setSelectedOptions(prev => ({ ...prev, [currentQ.id]: optIndex }));
 
     setScore(prev => ({
@@ -77,9 +76,7 @@ export default function FormulaPracticePage() {
   };
 
   const availableChapters = useMemo(() => {
-    if (selectedSubject === 'All') {
-      return ['All Chapters'];
-    }
+    if (selectedSubject === 'All') return ['All Chapters'];
     return CHAPTERS_BY_SUBJECT[selectedSubject];
   }, [selectedSubject]);
 
@@ -92,24 +89,24 @@ export default function FormulaPracticePage() {
           <div className="flex items-center gap-2">
             <span className="text-xs px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-semibold border border-amber-300 dark:border-amber-800 flex items-center gap-1">
               <Zap className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
-              Mode 1: High-Speed Formula & Trick Practice
+              Mode 1: Formula & Trick Practice
             </span>
             <span className="text-xs text-neutral-400">
-              Paginated &bull; Zero Memory Bloat
+              Live Database Queries
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-neutral-900 dark:text-white mt-1">
             NEET Formulas, Shortcuts & Instant Verification
           </h1>
           <p className="text-xs sm:text-sm text-neutral-500 dark:text-neutral-400 mt-1">
-            Solve PYQ formula problems, test shortcuts, and reveal mnemonic derivation tricks.
+            Solve formula problems, test shortcuts, and reveal derivation tricks without page reloads.
           </p>
         </div>
 
         {/* Live Session Counter */}
         <div className="flex items-center gap-3">
-          <div className="px-3.5 py-2 rounded-xl bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-xs">
-            <span className="text-neutral-500 dark:text-neutral-400">Session Accuracy</span>
+          <div className="px-3.5 py-2 rounded-xl bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-xs shadow-2xs">
+            <span className="text-neutral-400">Session Accuracy</span>
             <div className="font-bold text-sm text-emerald-600 dark:text-emerald-400">
               {score.attempted > 0 ? Math.round((score.correct / score.attempted) * 100) : 0}% ({score.correct}/{score.attempted})
             </div>
@@ -145,7 +142,6 @@ export default function FormulaPracticePage() {
           ))}
         </div>
 
-        {/* Chapter dropdown */}
         <div className="flex items-center gap-2">
           <Filter className="w-3.5 h-3.5 text-neutral-400" />
           <select
@@ -164,14 +160,20 @@ export default function FormulaPracticePage() {
       {isLoading ? (
         <div className="py-24 text-center">
           <div className="w-8 h-8 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="mt-3 text-xs text-neutral-500">Querying Question Bank...</p>
+          <p className="mt-3 text-xs text-neutral-500">Querying Supabase questions table...</p>
         </div>
       ) : questions.length === 0 ? (
-        <div className="py-20 text-center bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-800">
-          <p className="text-neutral-500 text-sm">No formula questions found for this chapter filter.</p>
+        <div className="py-20 text-center bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 p-8 space-y-3">
+          <Database className="w-10 h-10 text-neutral-400 mx-auto opacity-50" />
+          <h3 className="text-sm font-bold text-neutral-800 dark:text-neutral-200">
+            No Formula Questions Found in Database
+          </h3>
+          <p className="text-xs text-neutral-500 max-w-md mx-auto">
+            The database table currently has no questions matching this chapter filter. Run the seeder script <code>node scripts/seedQuestions.js</code> to generate questions.
+          </p>
           <button
             onClick={() => { setSelectedSubject('All'); setSelectedChapter('All Chapters'); }}
-            className="mt-3 px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-semibold"
+            className="mt-2 px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-semibold"
           >
             Reset Filters
           </button>
@@ -207,12 +209,12 @@ export default function FormulaPracticePage() {
             </span>
           </div>
 
-          {/* Question Text with KaTeX Formula */}
+          {/* Question Text with KaTeX */}
           <div className="text-base sm:text-lg font-medium text-neutral-900 dark:text-neutral-100 leading-relaxed">
             <KaTexFormula math={currentQ.question_text} />
           </div>
 
-          {/* Options Grid (Instant Verification) */}
+          {/* Options Grid */}
           <div className="space-y-3">
             {currentQ.options.map((opt, idx) => {
               const isSelected = userChoice === idx;
@@ -253,7 +255,7 @@ export default function FormulaPracticePage() {
             })}
           </div>
 
-          {/* Action Row: Show Formula & Trick Button + Navigation */}
+          {/* Action Row */}
           <div className="pt-4 border-t border-neutral-100 dark:border-neutral-800 flex flex-wrap items-center justify-between gap-3">
             <button
               onClick={toggleTrick}
@@ -289,7 +291,7 @@ export default function FormulaPracticePage() {
             <div className="p-4 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs sm:text-sm text-amber-950 dark:text-amber-200 space-y-2">
               <div className="font-bold flex items-center gap-1.5 text-amber-800 dark:text-amber-300">
                 <Sparkles className="w-4 h-4 fill-amber-500" />
-                High-Yield NEET Exam Trick & Key Formula:
+                High-Yield Formula / Shortcut:
               </div>
               <div className="leading-relaxed">
                 <KaTexFormula math={currentQ.formula_or_trick} />
@@ -311,27 +313,6 @@ export default function FormulaPracticePage() {
           )}
         </div>
       )}
-
-      {/* Switch to Other Modes */}
-      <div className="flex flex-col sm:flex-row gap-4 pt-4">
-        <Link
-          href="/practice/story"
-          className="flex-1 p-4 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-emerald-500 text-left transition-all"
-        >
-          <div className="text-xs text-emerald-600 font-semibold">Mode 2 &rarr;</div>
-          <div className="font-bold text-sm text-neutral-900 dark:text-white mt-1">Story & Case-Based Clinical Scenarios</div>
-          <div className="text-xs text-neutral-400 mt-0.5">NCERT Assertion-Reason and patient diagnostic case questions</div>
-        </Link>
-
-        <Link
-          href="/mock-test"
-          className="flex-1 p-4 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-emerald-500 text-left transition-all"
-        >
-          <div className="text-xs text-indigo-600 font-semibold">Mode 3 &rarr;</div>
-          <div className="font-bold text-sm text-neutral-900 dark:text-white mt-1">Proctored Full Mock Exams (720M)</div>
-          <div className="text-xs text-neutral-400 mt-0.5">10 Sets with 3-Hour timer and strict browser proctoring</div>
-        </Link>
-      </div>
     </div>
   );
 }

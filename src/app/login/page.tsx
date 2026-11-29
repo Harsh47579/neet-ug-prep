@@ -1,24 +1,36 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
-import { ADMIN_PROFILE, INITIAL_STUDENTS } from '@/lib/mockData';
 import { 
   Lock, 
   Mail, 
   Key, 
   ShieldCheck, 
-  Users, 
   AlertCircle, 
-  CheckCircle2, 
   Activity,
   ArrowRight
 } from 'lucide-react';
 
+const PRE_CREATED_ROSTER = [
+  { name: 'Dr. Rajesh Khanna', email: 'admin@neet.prep', role: 'admin' as const },
+  { name: 'Aarav Sharma', email: 'aarav.sharma@neet.prep', role: 'student' as const },
+  { name: 'Diya Patel', email: 'diya.patel@neet.prep', role: 'student' as const },
+  { name: 'Rohan Verma', email: 'rohan.verma@neet.prep', role: 'student' as const },
+  { name: 'Ananya Iyer', email: 'ananya.iyer@neet.prep', role: 'student' as const },
+  { name: 'Kabir Singh', email: 'kabir.singh@neet.prep', role: 'student' as const },
+  { name: 'Priya Nair', email: 'priya.nair@neet.prep', role: 'student' as const },
+  { name: 'Aditya Joshi', email: 'aditya.joshi@neet.prep', role: 'student' as const },
+  { name: 'Meera Sen', email: 'meera.sen@neet.prep', role: 'student' as const },
+  { name: 'Vikram Malhotra', email: 'vikram.malhotra@neet.prep', role: 'student' as const },
+  { name: 'Sneha Kulkarni', email: 'sneha.kulkarni@neet.prep', role: 'student' as const },
+];
+
 export default function LoginPage() {
   const router = useRouter();
-  const { loginWithSupabase, loginAsMockUser, isSupabaseLive } = useAuth();
+  const { login } = useAuth();
   
   const [email, setEmail] = useState('admin@neet.prep');
   const [password, setPassword] = useState('Admin@123');
@@ -31,7 +43,7 @@ export default function LoginPage() {
     setIsLoading(true);
 
     try {
-      const result = await loginWithSupabase(email, password);
+      const result = await login(email, password);
       if (result.success) {
         if (email.toLowerCase().includes('admin')) {
           router.push('/admin');
@@ -55,22 +67,21 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-[85vh] flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8 bg-slate-50 dark:bg-[#0c0d0e]">
       <div className="max-w-md w-full space-y-6">
         
         {/* Header */}
         <div className="text-center">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-emerald-600 text-white shadow-sm mb-3">
+          <Link href="/" className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-emerald-600 text-white shadow-sm mb-3">
             <Activity className="w-6 h-6" />
-          </div>
+          </Link>
           <h2 className="text-2xl sm:text-3xl font-extrabold text-neutral-900 dark:text-white">
             NEET UG Prep Portal
           </h2>
-          <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+          <p className="mt-1 text-xs text-neutral-500">
             High-Speed Preparation & Proctoring System &bull; Cohort 2027
           </p>
 
-          {/* Access Policy Pill */}
           <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
             <Lock className="w-3.5 h-3.5 text-amber-600" />
             Strict Access &bull; Public Self-Signup Disabled
@@ -140,24 +151,24 @@ export default function LoginPage() {
           {/* Pre-Created Accounts Quick-Fill Section */}
           <div className="pt-4 border-t border-neutral-100 dark:border-neutral-800 space-y-3">
             <div className="text-[11px] font-semibold text-neutral-500 uppercase tracking-wider text-center">
-              One-Click Pre-Created Roster Test Accounts
+              Pre-Created Cohort Accounts (1 Admin + 10 Students)
             </div>
 
             {/* Admin Quick Fill */}
             <div>
               <button
                 type="button"
-                onClick={() => handleQuickFill(ADMIN_PROFILE.email, 'admin')}
+                onClick={() => handleQuickFill('admin@neet.prep', 'admin')}
                 className="w-full p-2.5 rounded-lg border border-indigo-200 dark:border-indigo-800/60 bg-indigo-50/50 dark:bg-indigo-950/20 hover:bg-indigo-100/50 text-left flex items-center justify-between text-xs transition-colors"
               >
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                   <div>
                     <div className="font-semibold text-indigo-950 dark:text-indigo-200">
-                      {ADMIN_PROFILE.full_name}
+                      Dr. Rajesh Khanna
                     </div>
                     <div className="text-[10px] text-indigo-600 dark:text-indigo-400">
-                      Role: ADMIN &bull; {ADMIN_PROFILE.email}
+                      Role: ADMIN &bull; admin@neet.prep
                     </div>
                   </div>
                 </div>
@@ -165,21 +176,21 @@ export default function LoginPage() {
               </button>
             </div>
 
-            {/* Students Quick Fill (Top 4 + More) */}
+            {/* Students Quick Fill */}
             <div className="space-y-1.5">
               <div className="text-[10px] font-medium text-neutral-400">
-                10 Enrolled Student Accounts (Rank 1 to 10):
+                10 Enrolled Student Accounts:
               </div>
               <div className="grid grid-cols-2 gap-1.5 max-h-36 overflow-y-auto pr-1">
-                {INITIAL_STUDENTS.map((std, i) => (
+                {PRE_CREATED_ROSTER.filter(r => r.role === 'student').map((std, i) => (
                   <button
-                    key={std.id}
+                    key={std.email}
                     type="button"
                     onClick={() => handleQuickFill(std.email, 'student')}
                     className="p-1.5 rounded border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 hover:border-emerald-400 text-left text-[11px] truncate transition-colors"
                   >
                     <span className="font-semibold text-neutral-800 dark:text-neutral-200">
-                      #{i + 1} {std.full_name.split(' ')[0]}
+                      #{i + 1} {std.name.split(' ')[0]}
                     </span>
                     <span className="block text-[9px] text-neutral-400 truncate">
                       {std.email}
@@ -191,10 +202,10 @@ export default function LoginPage() {
           </div>
         </div>
 
-        {/* Security & Access Warning Footer */}
-        <div className="text-center text-xs text-neutral-400 dark:text-neutral-500">
-          Strict policy enforced: Maximum 10 student profiles per academy batch.
-          <br />Self-registration endpoints respond with <code>403 Forbidden</code>.
+        <div className="text-center text-xs text-neutral-400">
+          <Link href="/" className="hover:underline">
+            &larr; Return to Home Page
+          </Link>
         </div>
       </div>
     </div>

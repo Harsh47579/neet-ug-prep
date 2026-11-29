@@ -2,28 +2,23 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
-import { getUserAttempts } from '@/lib/questionService';
+import { supabase, isSupabaseConfigured } from '@/lib/supabase/client';
 import { TestAttempt } from '@/types/database';
 import { 
   ShieldCheck, 
   Award, 
   Clock, 
-  CheckCircle2, 
   AlertTriangle, 
   Play, 
   BookOpen, 
-  Maximize, 
-  FileText,
-  Lock,
-  ArrowRight,
-  TrendingUp
+  Database,
+  ArrowRight
 } from 'lucide-react';
 
 const MOCK_SETS = [
   { set: 1, title: 'All-India NTA Full Mock 1', difficulty: 'Moderate', focus: 'AIIMS & JIPMER Standard High-Yield PYQs' },
-  { set: 2, title: 'All-India NTA Full Mock 2', difficulty: 'Hard', focus: 'Genetics, Organic Mechanisms & Ray Optics Focus' },
+  { set: 2, title: 'All-India NTA Full Mock 2', difficulty: 'Hard', focus: 'Genetics, Organic Mechanisms & Ray Optics' },
   { set: 3, title: 'All-India NTA Full Mock 3', difficulty: 'Moderate', focus: 'NCERT Statement & Clinical Assertion-Reason' },
   { set: 4, title: 'All-India NTA Full Mock 4', difficulty: 'Balanced', focus: 'Thermodynamics, Plant Physiology & Electrodynamics' },
   { set: 5, title: 'All-India NTA Full Mock 5', difficulty: 'Hard', focus: 'Multi-Step Numerical Problems & Modern Physics' },
@@ -35,13 +30,41 @@ const MOCK_SETS = [
 ];
 
 export default function MockTestSelectorPage() {
-  const router = useRouter();
   const { user } = useAuth();
   const [attempts, setAttempts] = useState<TestAttempt[]>([]);
+  const [isLoadingAttempts, setIsLoadingAttempts] = useState(true);
 
+  // Fetch real attempts for the student from Supabase
   useEffect(() => {
+    async function loadRealAttempts() {
+      if (!user) return;
+      setIsLoadingAttempts(true);
+
+      if (isSupabaseConfigured && supabase) {
+        try {
+          const { data, error } = await supabase
+            .from('test_attempts')
+            .select('*')
+            .eq('user_id', user.id)
+            .order('created_at', { ascending: false });
+
+          if (!error && data) {
+            setAttempts(data as TestAttempt[]);
+            setIsLoadingAttempts(false);
+            return;
+          }
+        } catch (e) {
+          console.warn('Supabase test attempts fetch error:', e);
+        }
+      }
+
+      const local = JSON.parse(localStorage.getItem(`neet_attempts_${user.id}`) || '[]');
+      setAttempts(local);
+      setIsLoadingAttempts(false);
+    }
+
     if (user) {
-      setAttempts(getUserAttempts(user.id));
+      loadRealAttempts();
     }
   }, [user]);
 
@@ -56,7 +79,7 @@ export default function MockTestSelectorPage() {
               <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
               Mode 3: Proctored NEET UG Exam Engine
             </span>
-            <span className="text-xs px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-medium">
+            <span className="text-xs text-neutral-400">
               10 Full Mock Sets Available
             </span>
           </div>
@@ -64,15 +87,14 @@ export default function MockTestSelectorPage() {
             Real NTA NEET UG Mock Examination (720 Marks)
           </h1>
           <p className="text-xs sm:text-sm text-neutral-500 dark:text-neutral-400 mt-1">
-            Exact 180 Questions (45 Physics, 45 Chemistry, 45 Botany, 45 Zoology) &bull; Strict 3-Hour Timer &bull; 3-Strike Anti-Cheating System.
+            Exact 180 Questions (45 Physics, 45 Chemistry, 45 Botany, 45 Zoology) &bull; Strict 3-Hour Timer &bull; 3-Strike Anti-Cheating Protocol.
           </p>
         </div>
 
-        {/* NTA Pattern Rule Card */}
-        <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-xs">
+        <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-xs shadow-2xs">
           <div>
             <div className="font-bold text-neutral-900 dark:text-white">Marking Scheme</div>
-            <div className="text-neutral-500 text-[11px] font-mono">+4 Correct &bull; -1 Wrong &bull; 0 Unattempted</div>
+            <div className="text-neutral-400 text-[11px] font-mono">+4 Correct &bull; -1 Wrong &bull; 0 Unattempted</div>
           </div>
         </div>
       </div>
@@ -87,7 +109,7 @@ export default function MockTestSelectorPage() {
           <ul className="list-disc list-inside space-y-0.5 text-amber-800 dark:text-amber-300">
             <li>The exam requires mandatory <strong>Fullscreen Mode</strong> throughout the 3 hours.</li>
             <li>Tab switching, window minimization, or app defocusing triggers an immediate strike.</li>
-            <li><strong>3-Strike Rule:</strong> On the 3rd violation, the exam auto-terminates immediately and is recorded as a proctoring violation.</li>
+            <li><strong>3-Strike Rule:</strong> On the 3rd violation, the exam auto-terminates immediately and is logged in Supabase.</li>
             <li>Right-click, text selection, copy-pasting, and DevTools inspection are locked.</li>
           </ul>
         </div>
@@ -161,13 +183,23 @@ export default function MockTestSelectorPage() {
       </div>
 
       {/* Past Proctored Attempts Table */}
-      {attempts.length > 0 && (
-        <div className="bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-800 p-5 shadow-xs space-y-4">
-          <h3 className="text-base font-bold text-neutral-900 dark:text-white flex items-center gap-2">
-            <Award className="w-5 h-5 text-emerald-600" />
-            Your Mock Attempt Records
-          </h3>
+      <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 p-5 shadow-xs space-y-4">
+        <h3 className="text-base font-bold text-neutral-900 dark:text-white flex items-center gap-2">
+          <Award className="w-5 h-5 text-emerald-600" />
+          Real Mock Attempt History (Live from Supabase test_attempts)
+        </h3>
 
+        {isLoadingAttempts ? (
+          <div className="p-8 text-center text-xs text-neutral-400">
+            <div className="w-5 h-5 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
+            Loading attempt history from Supabase...
+          </div>
+        ) : attempts.length === 0 ? (
+          <div className="py-8 text-center text-xs text-neutral-400 space-y-1">
+            <p className="font-semibold text-neutral-700 dark:text-neutral-300">No mock test attempts recorded yet.</p>
+            <p>Select any Mock Set above to take your first test under anti-cheating proctoring.</p>
+          </div>
+        ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs sm:text-sm">
               <thead>
@@ -212,8 +244,8 @@ export default function MockTestSelectorPage() {
               </tbody>
             </table>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

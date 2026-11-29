@@ -22,12 +22,12 @@ export interface Question {
   chapter: string;
   difficulty: Difficulty;
   mode_type: ModeType;
-  mock_set_number: number | null; // 1 to 10, nullable
+  mock_set_number: number | null;
   is_pyq: boolean;
-  pyq_year: string | null; // e.g. 'NEET 2022'
+  pyq_year: string | null;
   question_text: string;
-  options: string[]; // 4 items
-  correct_option: number; // 0-3 index
+  options: string[];
+  correct_option: number;
   detailed_solution: string;
   formula_or_trick: string | null;
 }
@@ -36,11 +36,11 @@ export interface TestAttempt {
   id: string;
   user_id: string;
   mock_set_number: number;
-  score: number; // max 720
-  physics_score: number; // max 180
-  chemistry_score: number; // max 180
-  botany_score: number; // max 180
-  zoology_score: number; // max 180
+  score: number;
+  physics_score: number;
+  chemistry_score: number;
+  botany_score: number;
+  zoology_score: number;
   accuracy: number;
   time_taken_seconds: number;
   violation_count: number;
@@ -48,61 +48,23 @@ export interface TestAttempt {
   created_at: string;
 }
 
-export interface MockTestScore {
-  id: string;
-  user_id: string;
-  test_name: string;
-  test_date: string;
-  physics_score: number;
-  chemistry_score: number;
-  botany_score: number;
-  zoology_score: number;
-  total_score: number;
-  rank: number;
-  proctoring_violations: number;
-  proctoring_notes?: string;
-}
-
-export interface DailyProgress {
-  id: string;
-  user_id: string;
-  date: string;
-  questions_solved: number;
-  correct_answers: number;
-  accuracy: number;
-  hours_studied: number;
-  physics_accuracy: number;
-  chemistry_accuracy: number;
-  botany_accuracy: number;
-  zoology_accuracy: number;
-}
-
 export interface StudyTarget {
   id: string;
   user_id: string;
   text: string;
-  subject: 'Physics' | 'Chemistry' | 'Botany' | 'Zoology' | 'General';
+  category: 'Physics' | 'Chemistry' | 'Botany' | 'Zoology' | 'General';
   completed: boolean;
   target_date: string;
   created_at: string;
 }
 
-export interface StudentAnalytics {
-  profile: Profile;
-  latestScore: number;
-  avgScore: number;
-  highestScore: number;
-  totalQuestionsSolved: number;
-  overallAccuracy: number;
-  physicsAccuracy: number;
-  chemistryAccuracy: number;
-  botanyAccuracy: number;
-  zoologyAccuracy: number;
-  totalViolations: number;
-  testCount: number;
-  rank: number;
-  recentMockScores: MockTestScore[];
-  progressHistory: DailyProgress[];
-  activeTargetsCount: number;
-  completedTargetsCount: number;
+export interface Cheatsheet {
+  id: string;
+  subject: Subject;
+  chapter: string;
+  title: string;
+  key_formulas: string[];
+  mnemonics: string | null;
+  ncert_highlights: string | null;
+  created_at: string;
 }

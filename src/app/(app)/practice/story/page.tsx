@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import Link from 'next/link';
 import { Subject, Question } from '@/types/database';
 import { fetchQuestions } from '@/lib/questionService';
 import { KaTexFormula } from '@/components/KaTexFormula';
@@ -12,10 +11,8 @@ import {
   ChevronLeft, 
   ChevronRight, 
   BookOpen, 
-  Activity,
-  Sparkles,
   Stethoscope,
-  Info
+  Database
 } from 'lucide-react';
 
 export default function StoryPracticePage() {
@@ -25,7 +22,6 @@ export default function StoryPracticePage() {
   const [selectedOptions, setSelectedOptions] = useState<Record<string, number>>({});
   const [isLoading, setIsLoading] = useState(true);
 
-  // Load questions
   useEffect(() => {
     async function loadData() {
       setIsLoading(true);
@@ -63,7 +59,7 @@ export default function StoryPracticePage() {
               Mode 2: Story & Case-Based Practice
             </span>
             <span className="text-xs text-neutral-400">
-              Clinical &bull; Assertion-Reason &bull; Statement Analysis
+              Live Database Queries
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-neutral-900 dark:text-white mt-1">
@@ -72,14 +68,6 @@ export default function StoryPracticePage() {
           <p className="text-xs sm:text-sm text-neutral-500 dark:text-neutral-400 mt-1">
             Master multi-step reasoning, patient diagnostic cases, and pedigree analysis matching modern NTA trends.
           </p>
-        </div>
-
-        {/* Info Pill */}
-        <div className="px-3.5 py-2 rounded-xl bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-xs">
-          <span className="text-neutral-500">NTA NEET Weightage</span>
-          <div className="font-bold text-neutral-800 dark:text-neutral-200">
-            ~25-30% Questions
-          </div>
         </div>
       </div>
 
@@ -104,11 +92,17 @@ export default function StoryPracticePage() {
       {isLoading ? (
         <div className="py-24 text-center">
           <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="mt-3 text-xs text-neutral-500">Loading Clinical Cases...</p>
+          <p className="mt-3 text-xs text-neutral-500">Querying Supabase case questions...</p>
         </div>
       ) : questions.length === 0 ? (
-        <div className="py-20 text-center bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-800">
-          <p className="text-neutral-500 text-sm">No case studies found for this subject filter.</p>
+        <div className="py-20 text-center bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 p-8 space-y-3">
+          <Database className="w-10 h-10 text-neutral-400 mx-auto opacity-50" />
+          <h3 className="text-sm font-bold text-neutral-800 dark:text-neutral-200">
+            No Case Studies Found in Database
+          </h3>
+          <p className="text-xs text-neutral-500 max-w-md mx-auto">
+            Run the seeder script <code>node scripts/seedQuestions.js</code> to generate high-yield clinical case questions for Supabase.
+          </p>
         </div>
       ) : (
         <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 p-6 sm:p-8 shadow-xs space-y-6">
@@ -137,8 +131,8 @@ export default function StoryPracticePage() {
             </span>
           </div>
 
-          {/* Scenario / Case Description */}
-          <div className="p-5 rounded-xl bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200/80 dark:border-blue-900/50 text-sm sm:text-base text-neutral-900 dark:text-neutral-100 leading-relaxed font-sans whitespace-pre-line">
+          {/* Scenario */}
+          <div className="p-5 rounded-xl bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200/80 dark:border-blue-900/50 text-sm sm:text-base text-neutral-900 dark:text-neutral-100 leading-relaxed whitespace-pre-line">
             <KaTexFormula math={currentQ.question_text} />
           </div>
 
@@ -186,21 +180,16 @@ export default function StoryPracticePage() {
             })}
           </div>
 
-          {/* Detailed Step-by-Step Solution Revealed After Attempting */}
+          {/* Detailed Step-by-Step Solution */}
           {isAnswered && (
             <div className="p-5 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-xs sm:text-sm text-neutral-800 dark:text-neutral-200 space-y-3">
               <div className="font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-2">
                 <BookOpen className="w-4 h-4 text-emerald-600" />
-                Comprehensive Step-by-Step Diagnostic & NCERT Breakdown:
+                Step-by-Step Diagnostic & NCERT Breakdown:
               </div>
-              <div className="leading-relaxed whitespace-pre-line text-neutral-800 dark:text-neutral-200">
+              <div className="leading-relaxed whitespace-pre-line">
                 <KaTexFormula math={currentQ.detailed_solution} />
               </div>
-              {currentQ.formula_or_trick && (
-                <div className="pt-2 border-t border-emerald-200 dark:border-emerald-800/60 text-xs text-emerald-700 dark:text-emerald-400 font-medium">
-                  <strong>High-Yield NCERT Reference:</strong> {currentQ.formula_or_trick}
-                </div>
-              )}
             </div>
           )}
 
@@ -226,27 +215,6 @@ export default function StoryPracticePage() {
           </div>
         </div>
       )}
-
-      {/* Switch to Other Modes */}
-      <div className="flex flex-col sm:flex-row gap-4 pt-4">
-        <Link
-          href="/practice/formula"
-          className="flex-1 p-4 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-amber-500 text-left transition-all"
-        >
-          <div className="text-xs text-amber-600 font-semibold">&larr; Mode 1</div>
-          <div className="font-bold text-sm text-neutral-900 dark:text-white mt-1">Formula & Trick Practice</div>
-          <div className="text-xs text-neutral-400 mt-0.5">Quick equation verification and shortcuts</div>
-        </Link>
-
-        <Link
-          href="/mock-test"
-          className="flex-1 p-4 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 hover:border-emerald-500 text-left transition-all"
-        >
-          <div className="text-xs text-indigo-600 font-semibold">Mode 3 &rarr;</div>
-          <div className="font-bold text-sm text-neutral-900 dark:text-white mt-1">Proctored Full Mock Exams (720M)</div>
-          <div className="text-xs text-neutral-400 mt-0.5">10 Sets with 3-Hour timer and strict browser proctoring</div>
-        </Link>
-      </div>
     </div>
   );
 }

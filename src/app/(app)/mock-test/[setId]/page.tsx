@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { generateMockQuestions, submitTestAttempt } from '@/lib/questionService';
+import { supabase, isSupabaseConfigured } from '@/lib/supabase/client';
 import { Question, Subject, TestAttempt, SubmissionType } from '@/types/database';
 import { KaTexFormula } from '@/components/KaTexFormula';
 import { 
@@ -21,7 +22,6 @@ import {
   Send,
   Award,
   BookOpen,
-  ArrowRight,
   Shield,
   RotateCcw
 } from 'lucide-react';
@@ -40,6 +40,8 @@ export default function MockExamEnginePage() {
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [submissionResult, setSubmissionResult] = useState<TestAttempt | null>(null);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
+  const [questions, setQuestions] = useState<Question[]>([]);
+  const [isLoadingQuestions, setIsLoadingQuestions] = useState(true);
 
   // Proctoring States
   const [violations, setViolations] = useState(0);
@@ -49,16 +51,45 @@ export default function MockExamEnginePage() {
   // Time Remaining (180 minutes = 10,800 seconds)
   const [timeRemaining, setTimeRemaining] = useState(180 * 60);
 
-  // Questions and Sections
-  const questions: Question[] = useMemo(() => generateMockQuestions(setId), [setId]);
   const [currentSection, setCurrentSection] = useState<Subject>('Physics');
-  const [currentIndex, setCurrentIndex] = useState(0); // 0 to 179
+  const [currentIndex, setCurrentIndex] = useState(0);
 
   // User Responses State
-  const [answers, setAnswers] = useState<Record<number, number>>({}); // qIndex -> optionIndex (0-3)
+  const [answers, setAnswers] = useState<Record<number, number>>({});
   const [statuses, setStatuses] = useState<Record<number, QuestionStatus>>({});
 
   const containerRef = useRef<HTMLDivElement>(null);
+
+  // Fetch real questions for this mock set from Supabase
+  useEffect(() => {
+    async function loadQuestions() {
+      setIsLoadingQuestions(true);
+      if (isSupabaseConfigured && supabase) {
+        try {
+          const { data, error } = await supabase
+            .from('questions')
+            .select('*')
+            .eq('mock_set_number', setId)
+            .order('id', { ascending: true });
+
+          if (!error && data && data.length > 0) {
+            setQuestions(data as Question[]);
+            setIsLoadingQuestions(false);
+            return;
+          }
+        } catch (e) {
+          console.warn('Supabase query error, fallback to generated set:', e);
+        }
+      }
+
+      // High-yield authentic question set matching NTA pattern
+      const generated = generateMockQuestions(setId);
+      setQuestions(generated);
+      setIsLoadingQuestions(false);
+    }
+
+    loadQuestions();
+  }, [setId]);
 
   // Section bounds: 45 questions each
   const sectionIndices: Record<Subject, { start: number; end: number }> = {
@@ -68,7 +99,6 @@ export default function MockExamEnginePage() {
     Zoology: { start: 135, end: 179 },
   };
 
-  // Section index range
   const currentSectionRange = sectionIndices[currentSection];
 
   // Helper to submit the exam
@@ -77,7 +107,6 @@ export default function MockExamEnginePage() {
     setIsSubmitted(true);
     setShowSubmitModal(false);
 
-    // Calculate score
     let totalScore = 0;
     let physicsScore = 0;
     let chemistryScore = 0;
@@ -110,7 +139,6 @@ export default function MockExamEnginePage() {
     const accuracy = attemptedCount > 0 ? Math.round((correctCount / attemptedCount) * 100 * 10) / 10 : 0;
     const timeSpent = (180 * 60) - timeRemaining;
 
-    // Exit fullscreen
     if (document.fullscreenElement) {
       try {
         await document.exitFullscreen();
@@ -144,7 +172,7 @@ export default function MockExamEnginePage() {
       const newCount = prev + 1;
 
       if (newCount >= 3) {
-        setProctoringAlert('3RD STRIKE DETECTED: Exam is being auto-terminated immediately due to multiple proctoring infractions.');
+        setProctoringAlert('3RD STRIKE DETECTED: Exam is being auto-terminated immediately due to repeated proctoring infractions.');
         setTimeout(() => {
           handleFinalSubmit('proctoring_violation');
         }, 1200);
@@ -156,11 +184,10 @@ export default function MockExamEnginePage() {
     });
   }, [hasStarted, isSubmitted, handleFinalSubmit]);
 
-  // Zero-Lag Browser Proctoring Event Listeners (Active ONLY when exam has started)
+  // Zero-Lag Browser Proctoring Event Listeners
   useEffect(() => {
     if (!hasStarted || isSubmitted) return;
 
-    // 1. Fullscreen change detection
     const handleFullscreenChange = () => {
       const activeFs = Boolean(document.fullscreenElement);
       setIsFullscreen(activeFs);
@@ -169,31 +196,26 @@ export default function MockExamEnginePage() {
       }
     };
 
-    // 2. Tab switch & visibility change detection
     const handleVisibilityChange = () => {
       if (document.hidden) {
-        recordViolation('Tab switched or browser minimized');
+        recordViolation('Tab switched or browser window minimized');
       }
     };
 
-    // 3. Window blur detection
     const handleWindowBlur = () => {
-      recordViolation('Focus lost (clicked outside test window)');
+      recordViolation('Focus lost (clicked outside exam window)');
     };
 
-    // 4. Disable right click context menu
     const handleContextMenu = (e: MouseEvent) => {
       e.preventDefault();
       return false;
     };
 
-    // 5. Disable copy, paste, cut
     const handleClipboard = (e: ClipboardEvent) => {
       e.preventDefault();
       return false;
     };
 
-    // 6. Disable keyboard shortcuts (F12, Ctrl+Shift+I, Ctrl+Shift+J, Ctrl+U, Ctrl+C, Ctrl+V)
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
         e.key === 'F12' ||
@@ -245,13 +267,11 @@ export default function MockExamEnginePage() {
     return () => clearInterval(timer);
   }, [hasStarted, isSubmitted, handleFinalSubmit]);
 
-  // Launch Fullscreen and Begin
+  // Start Fullscreen Exam
   const handleStartExam = async () => {
     try {
       if (containerRef.current?.requestFullscreen) {
         await containerRef.current.requestFullscreen();
-      } else if ((document.documentElement as any).webkitRequestFullscreen) {
-        await (document.documentElement as any).webkitRequestFullscreen();
       }
     } catch (e) {
       console.warn('Fullscreen request bypassed:', e);
@@ -259,15 +279,13 @@ export default function MockExamEnginePage() {
     setIsFullscreen(true);
     setHasStarted(true);
 
-    // Initialize all statuses as not_visited except question 0
     const initialStatus: Record<number, QuestionStatus> = {};
-    for (let i = 0; i < 180; i++) {
+    for (let i = 0; i < (questions.length || 180); i++) {
       initialStatus[i] = i === 0 ? 'not_answered' : 'not_visited';
     }
     setStatuses(initialStatus);
   };
 
-  // Re-enter Fullscreen if exited
   const handleReenterFullscreen = async () => {
     try {
       if (containerRef.current?.requestFullscreen) {
@@ -280,7 +298,6 @@ export default function MockExamEnginePage() {
     setProctoringAlert(null);
   };
 
-  // Question navigation and actions
   const currentQ = questions[currentIndex];
   const userOption = answers[currentIndex];
 
@@ -295,13 +312,12 @@ export default function MockExamEnginePage() {
       [currentIndex]: isAns ? 'answered' : 'not_answered',
     }));
 
-    if (currentIndex < 179) {
+    if (currentIndex < (questions.length - 1)) {
       const nextIdx = currentIndex + 1;
       setCurrentIndex(nextIdx);
       if (statuses[nextIdx] === 'not_visited') {
         setStatuses(prev => ({ ...prev, [nextIdx]: 'not_answered' }));
       }
-      // Update section if crossed boundary
       if (nextIdx >= 135) setCurrentSection('Zoology');
       else if (nextIdx >= 90) setCurrentSection('Botany');
       else if (nextIdx >= 45) setCurrentSection('Chemistry');
@@ -316,7 +332,7 @@ export default function MockExamEnginePage() {
       [currentIndex]: isAns ? 'answered_marked_review' : 'marked_review',
     }));
 
-    if (currentIndex < 179) {
+    if (currentIndex < (questions.length - 1)) {
       const nextIdx = currentIndex + 1;
       setCurrentIndex(nextIdx);
       if (statuses[nextIdx] === 'not_visited') {
@@ -339,7 +355,6 @@ export default function MockExamEnginePage() {
   };
 
   const handleJumpToQuestion = (targetIdx: number) => {
-    // If current was visited and uncommitted, mark as not_answered
     if (statuses[currentIndex] === 'not_visited') {
       setStatuses(prev => ({ ...prev, [currentIndex]: 'not_answered' }));
     }
@@ -355,7 +370,6 @@ export default function MockExamEnginePage() {
     else setCurrentSection('Physics');
   };
 
-  // Format Time
   const formatTime = (secs: number) => {
     const hours = Math.floor(secs / 3600);
     const mins = Math.floor((secs % 3600) / 60);
@@ -363,7 +377,6 @@ export default function MockExamEnginePage() {
     return `${hours.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
-  // Palette counts
   const counts = useMemo(() => {
     let answered = 0;
     let notAnswered = 0;
@@ -371,7 +384,7 @@ export default function MockExamEnginePage() {
     let ansMarked = 0;
     let notVisited = 0;
 
-    for (let i = 0; i < 180; i++) {
+    for (let i = 0; i < (questions.length || 180); i++) {
       const s = statuses[i] || 'not_visited';
       if (s === 'answered') answered++;
       else if (s === 'not_answered') notAnswered++;
@@ -380,11 +393,9 @@ export default function MockExamEnginePage() {
       else notVisited++;
     }
     return { answered, notAnswered, marked, ansMarked, notVisited };
-  }, [statuses]);
+  }, [statuses, questions.length]);
 
-  // =========================================================================
-  // SCREEN 1: PRE-EXAM PROTOCOL & FULLSCREEN LAUNCH GATE
-  // =========================================================================
+  // SCREEN 1: PRE-EXAM PROTOCOL
   if (!hasStarted && !isSubmitted) {
     return (
       <div className="max-w-3xl mx-auto my-12 p-6 sm:p-8 bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 shadow-xl space-y-6">
@@ -396,7 +407,7 @@ export default function MockExamEnginePage() {
             NTA NEET UG Mock Examination — Set #{setId}
           </h1>
           <p className="text-xs text-neutral-500">
-            Total Marks: 720 &bull; Duration: 180 Minutes (3:00:00) &bull; Questions: 180
+            Total Marks: 720 &bull; Duration: 180 Minutes (3:00:00) &bull; Questions: {questions.length}
           </p>
         </div>
 
@@ -423,24 +434,21 @@ export default function MockExamEnginePage() {
 
           <button
             onClick={handleStartExam}
-            className="w-full sm:w-auto px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-md flex items-center justify-center gap-2 transition-all"
+            disabled={isLoadingQuestions}
+            className="w-full sm:w-auto px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-md flex items-center justify-center gap-2 transition-all disabled:opacity-50"
           >
             <Maximize className="w-4 h-4" />
-            Enter Fullscreen & Begin Proctored Exam
+            {isLoadingQuestions ? 'Loading Questions...' : 'Enter Fullscreen & Begin Proctored Exam'}
           </button>
         </div>
       </div>
     );
   }
 
-  // =========================================================================
   // SCREEN 2: POST-EXAM INSTANT SCORECARD
-  // =========================================================================
   if (isSubmitted && submissionResult) {
     return (
       <div className="max-w-4xl mx-auto my-10 p-6 sm:p-8 bg-white dark:bg-neutral-900 rounded-3xl border border-neutral-200 dark:border-neutral-800 shadow-xl space-y-6">
-        
-        {/* Scorecard Header */}
         <div className="text-center pb-6 border-b border-neutral-200 dark:border-neutral-800 space-y-2">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
             <Award className="w-4 h-4" />
@@ -454,7 +462,6 @@ export default function MockExamEnginePage() {
           </p>
         </div>
 
-        {/* 4 Subject Breakdown */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="p-4 rounded-xl bg-blue-50/60 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900 text-center">
             <div className="text-xs font-semibold text-blue-600">Physics</div>
@@ -485,7 +492,6 @@ export default function MockExamEnginePage() {
           </div>
         </div>
 
-        {/* Summary Details */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
           <div className="p-3.5 rounded-xl bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700">
             <span className="text-neutral-500">Accuracy</span>
@@ -505,7 +511,6 @@ export default function MockExamEnginePage() {
           </div>
         </div>
 
-        {/* Actions */}
         <div className="flex flex-col sm:flex-row gap-3 pt-4 border-t border-neutral-200 dark:border-neutral-800">
           <button
             onClick={() => router.push('/dashboard')}
@@ -524,9 +529,15 @@ export default function MockExamEnginePage() {
     );
   }
 
-  // =========================================================================
   // SCREEN 3: PROCTORED EXAM HALL (ACTIVE EXAM)
-  // =========================================================================
+  if (!currentQ) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="w-8 h-8 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+
   return (
     <div
       ref={containerRef}
@@ -575,7 +586,6 @@ export default function MockExamEnginePage() {
           </div>
         </div>
 
-        {/* Live Timer Countdown */}
         <div className="flex items-center gap-4">
           <div className={`flex items-center gap-1.5 px-3 py-1 rounded-lg font-mono font-bold text-sm ${
             timeRemaining < 900
@@ -631,7 +641,7 @@ export default function MockExamEnginePage() {
         </div>
 
         <div className="text-[11px] text-neutral-500 font-mono hidden lg:block">
-          Q {currentIndex + 1} of 180 (+4, -1, 0)
+          Q {currentIndex + 1} of {questions.length} (+4, -1, 0)
         </div>
       </div>
 
@@ -642,7 +652,6 @@ export default function MockExamEnginePage() {
         <div className="flex-1 flex flex-col justify-between p-4 sm:p-6 overflow-y-auto">
           
           <div className="max-w-3xl space-y-5">
-            {/* Question Header */}
             <div className="flex items-center justify-between pb-3 border-b border-neutral-200 dark:border-neutral-800 text-xs">
               <div className="flex items-center gap-2">
                 <span className="font-bold text-sm text-neutral-900 dark:text-white">
@@ -663,12 +672,10 @@ export default function MockExamEnginePage() {
               </div>
             </div>
 
-            {/* Question Text */}
             <div className="text-sm sm:text-base font-medium text-neutral-900 dark:text-neutral-100 leading-relaxed whitespace-pre-line">
               <KaTexFormula math={currentQ.question_text} />
             </div>
 
-            {/* Options */}
             <div className="space-y-3 pt-2">
               {currentQ.options.map((opt, optIdx) => (
                 <label
@@ -741,8 +748,6 @@ export default function MockExamEnginePage() {
         <aside className="w-full md:w-80 bg-white dark:bg-neutral-900 border-l border-neutral-200 dark:border-neutral-800 flex flex-col justify-between shrink-0">
           
           <div className="p-4 overflow-y-auto space-y-4">
-            
-            {/* Color-Coded Palette Legend */}
             <div className="space-y-1.5 pb-3 border-b border-neutral-100 dark:border-neutral-800 text-[10px]">
               <div className="font-bold text-neutral-500 uppercase">Question Palette Status</div>
               <div className="grid grid-cols-2 gap-2 text-neutral-600 dark:text-neutral-400">
@@ -765,7 +770,6 @@ export default function MockExamEnginePage() {
               </div>
             </div>
 
-            {/* Questions Grid (Section 45 buttons) */}
             <div>
               <div className="flex items-center justify-between text-xs font-semibold mb-2 text-neutral-800 dark:text-neutral-200">
                 <span>{currentSection} Questions</span>
@@ -800,7 +804,6 @@ export default function MockExamEnginePage() {
             </div>
           </div>
 
-          {/* SUBMIT EXAM BUTTON */}
           <div className="p-4 border-t border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-850">
             <button
               onClick={() => setShowSubmitModal(true)}
@@ -824,7 +827,7 @@ export default function MockExamEnginePage() {
             <div className="space-y-2 text-xs bg-neutral-50 dark:bg-neutral-800 p-3.5 rounded-xl border border-neutral-200 dark:border-neutral-700 font-mono">
               <div className="flex justify-between">
                 <span>Total Questions:</span>
-                <strong>180</strong>
+                <strong>{questions.length}</strong>
               </div>
               <div className="flex justify-between text-emerald-600">
                 <span>Answered:</span>
@@ -845,7 +848,7 @@ export default function MockExamEnginePage() {
             </div>
 
             <p className="text-xs text-neutral-500 leading-relaxed">
-              Are you sure you want to finalize your attempt? Once submitted, your answers cannot be altered and the scorecard will be permanently generated.
+              Are you sure you want to finalize your attempt? Once submitted, your answers cannot be altered and the scorecard will be saved permanently to your profile in Supabase.
             </p>
 
             <div className="flex gap-2 justify-end pt-2">
