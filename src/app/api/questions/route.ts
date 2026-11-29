@@ -102,7 +102,7 @@ export async function GET(request: Request) {
       if (mode_type && mode_type !== 'all') {
         query = query.eq('mode_type', mode_type);
       }
-      if (exclude_story === 'true') {
+      if (exclude_story === 'true' && subject !== 'Botany' && subject !== 'Zoology') {
         query = query.neq('mode_type', 'story_based');
       }
 

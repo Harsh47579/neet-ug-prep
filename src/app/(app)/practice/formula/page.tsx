@@ -148,7 +148,7 @@ export default function FormulaPracticePage() {
         chapter: selectedChapter,
         difficulty: selectedDifficulty,
         is_pyq: pyqOnly ? true : 'all',
-        exclude_story: true, // STRICT SEPARATION: Only numerical & formula drills
+        exclude_story: false, // Include all questions across all chapters & topics
         page,
         pageSize: 20, // Lightweight mobile query pagination
       });
