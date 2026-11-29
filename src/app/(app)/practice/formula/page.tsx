@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { Subject, Difficulty, Question } from '@/types/database';
 import { useAuth } from '@/context/AuthContext';
-import { fetchQuestions, fetchChaptersForSubject, recordQuestionAttempt, toggleQuestionBookmark, fetchUserPracticeAttempts } from '@/lib/questionService';
+import { fetchQuestions, fetchChaptersForSubject, recordQuestionAttempt, toggleQuestionBookmark, fetchUserPracticeAttempts, fetchUserBookmarks } from '@/lib/questionService';
 import { MathText } from '@/components/MathText';
 import { ResetPracticeModal } from '@/components/ResetPracticeModal';
 import { 
@@ -117,6 +117,24 @@ export default function FormulaPracticePage() {
     loadData();
   }, [selectedSubject, selectedChapter, selectedDifficulty, pyqOnly, page, user?.id]);
 
+  // Fetch existing bookmarks for the user
+  useEffect(() => {
+    async function loadUserBookmarks() {
+      if (!user?.id) return;
+      try {
+        const { bookmarkedQuestionIds } = await fetchUserBookmarks(user.id);
+        const map: Record<string, boolean> = {};
+        bookmarkedQuestionIds.forEach(id => {
+          map[id] = true;
+        });
+        setBookmarkedIds(map);
+      } catch (e) {
+        console.warn('Error loading user bookmarks:', e);
+      }
+    }
+    loadUserBookmarks();
+  }, [user?.id]);
+
   const currentQ = questions[currentIndex];
   const userChoice = currentQ ? selectedOptions[currentQ.id] : undefined;
   const isAnswered = userChoice !== undefined;
@@ -126,7 +144,11 @@ export default function FormulaPracticePage() {
     if (!currentQ) return;
     const nextState = !bookmarkedIds[currentQ.id];
     setBookmarkedIds(prev => ({ ...prev, [currentQ.id]: nextState }));
-    await toggleQuestionBookmark({ userId: user?.id, question: currentQ });
+    const res = await toggleQuestionBookmark({ userId: user?.id, question: currentQ });
+    if (!res || res.success === false) {
+      // Rollback on network failure
+      setBookmarkedIds(prev => ({ ...prev, [currentQ.id]: !nextState }));
+    }
   };
 
   const handleSelectOption = async (optIndex: number) => {

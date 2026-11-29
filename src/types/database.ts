@@ -83,3 +83,49 @@ export interface Cheatsheet {
   ncert_highlights: string | null;
   created_at: string;
 }
+
+export interface Bookmark {
+  id: string;
+  user_id: string;
+  question_id: string;
+  created_at: string;
+  question_snapshot?: Question | null;
+}
+
+export interface Mistake {
+  id: string;
+  user_id: string;
+  question_id: string;
+  selected_option?: string | null;
+  source: string;
+  wrong_count: number;
+  is_resolved: boolean;
+  updated_at: string;
+  created_at?: string;
+  question_snapshot?: Question | null;
+}
+
+export interface AdminTest {
+  id: string;
+  title: string;
+  created_by?: string | null;
+  scheduled_start_at: string;
+  duration_minutes: number;
+  question_ids: string[];
+  status: 'active' | 'archived';
+  created_at?: string;
+}
+
+export interface AdminTestAssignment {
+  id: string;
+  test_id: string;
+  user_id: string;
+  status: 'pending' | 'in_progress' | 'submitted' | 'auto_submitted_violation';
+  started_at?: string | null;
+  submitted_at?: string | null;
+  score?: number | null;
+  tab_switches: number;
+  answers: Record<number, number>;
+  user_profile?: Profile | null;
+  test?: AdminTest | null;
+}

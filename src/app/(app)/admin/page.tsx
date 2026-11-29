@@ -23,7 +23,14 @@ import {
   Circle,
   FileText,
   Activity,
-  Layers
+  Layers,
+  Play,
+  Trash2,
+  Send,
+  ShieldAlert,
+  Sparkles,
+  Loader2,
+  Check
 } from 'lucide-react';
 
 interface StudentAnalytics {
@@ -61,13 +68,90 @@ interface StudentAnalytics {
 }
 
 export default function AdminDashboardPage() {
-  const { role, isLoading: authLoading } = useAuth();
+  const { user, role, isLoading: authLoading } = useAuth();
   const router = useRouter();
+
+  const [activeAdminTab, setActiveAdminTab] = useState<'proctored' | 'cohort'>('proctored');
 
   const [students, setStudents] = useState<StudentAnalytics[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStudent, setSelectedStudent] = useState<StudentAnalytics | null>(null);
+
+  // Proctored Test Launch Form States
+  const [testTitle, setTestTitle] = useState('All-India NEET-UG Proctored Mock Test #1');
+  const [startMode, setStartMode] = useState<'now' | 'scheduled'>('now');
+  const [scheduledDateTime, setScheduledDateTime] = useState('');
+  const [durationMinutes, setDurationMinutes] = useState(180);
+  const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
+  const [selectAllUsers, setSelectAllUsers] = useState(true);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generationMsg, setGenerationMsg] = useState<string | null>(null);
+  const [generationError, setGenerationError] = useState<string | null>(null);
+
+  // Live Proctored Tests Monitor State
+  const [proctoredTests, setProctoredTests] = useState<any[]>([]);
+  const [isLoadingTests, setIsLoadingTests] = useState(false);
+
+  const loadProctoredTests = async () => {
+    setIsLoadingTests(true);
+    try {
+      const res = await fetch('/api/admin/proctored-tests');
+      const json = await res.json();
+      if (json.success && Array.isArray(json.tests)) {
+        setProctoredTests(json.tests);
+      }
+    } catch (e) {
+      console.warn('Error loading proctored tests:', e);
+    } finally {
+      setIsLoadingTests(false);
+    }
+  };
+
+  const handleCreateProctoredTest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!testTitle.trim() || isGenerating) return;
+
+    setIsGenerating(true);
+    setGenerationMsg(null);
+    setGenerationError(null);
+
+    try {
+      const res = await fetch('/api/admin/create-proctored-test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: testTitle.trim(),
+          userIds: selectedUserIds,
+          selectAll: selectAllUsers,
+          startMode,
+          scheduledStartAt: startMode === 'scheduled' ? scheduledDateTime : undefined,
+          durationMinutes,
+          adminUserId: user?.id,
+        }),
+      });
+
+      const json = await res.json();
+      if (json.success) {
+        setGenerationMsg(json.message);
+        loadProctoredTests();
+      } else {
+        setGenerationError(json.error || 'Failed to generate test.');
+      }
+    } catch (err: any) {
+      setGenerationError(err.message || 'Error communicating with test generation server.');
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleDeleteTest = async (testId: string) => {
+    if (!confirm('Are you sure you want to delete this proctored test and all student assignments?')) return;
+    try {
+      await fetch(`/api/admin/proctored-tests?testId=${encodeURIComponent(testId)}`, { method: 'DELETE' });
+      setProctoredTests(prev => prev.filter(t => t.id !== testId));
+    } catch (e) {}
+  };
 
   const loadCohortData = async () => {
     setIsLoading(true);
@@ -86,7 +170,11 @@ export default function AdminDashboardPage() {
 
   useEffect(() => {
     loadCohortData();
-    const interval = setInterval(loadCohortData, 30000); // Poll fresh heartbeat status every 30s
+    loadProctoredTests();
+    const interval = setInterval(() => {
+      loadCohortData();
+      loadProctoredTests();
+    }, 15000); // Poll cohort and proctored test statuses
     return () => clearInterval(interval);
   }, []);
 
@@ -163,14 +251,433 @@ export default function AdminDashboardPage() {
         </div>
 
         <button
-          onClick={loadCohortData}
-          disabled={isLoading}
+          onClick={() => {
+            loadCohortData();
+            loadProctoredTests();
+          }}
+          disabled={isLoading || isLoadingTests}
           className="px-4 py-2.5 rounded-xl border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-xs font-bold flex items-center gap-2 transition-colors self-start md:self-auto shrink-0 shadow-xs"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-          Refresh Analytics
+          <RefreshCw className={`w-3.5 h-3.5 ${isLoading || isLoadingTests ? 'animate-spin' : ''}`} />
+          Refresh Data
         </button>
       </div>
+
+      {/* Admin Mode Tab Switcher */}
+      <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700/80 w-fit text-xs">
+        <button
+          type="button"
+          onClick={() => setActiveAdminTab('proctored')}
+          className={`px-4 py-2 rounded-xl font-bold flex items-center gap-2 transition-all ${
+            activeAdminTab === 'proctored'
+              ? 'bg-white dark:bg-neutral-900 text-indigo-600 dark:text-indigo-400 shadow-sm'
+              : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900'
+          }`}
+        >
+          <ShieldAlert className="w-4 h-4" />
+          <span>Launch Proctored Test & Live Monitor</span>
+          <span className="px-1.5 py-0.2 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-mono">
+            {proctoredTests.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveAdminTab('cohort')}
+          className={`px-4 py-2 rounded-xl font-bold flex items-center gap-2 transition-all ${
+            activeAdminTab === 'cohort'
+              ? 'bg-white dark:bg-neutral-900 text-emerald-600 dark:text-emerald-400 shadow-sm'
+              : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          <span>Cohort Intelligence & Leaderboard</span>
+        </button>
+      </div>
+
+      {/* ============================================================== */}
+      {/* TAB 1: LAUNCH PROCTORED TEST & LIVE MONITOR */}
+      {/* ============================================================== */}
+      {activeAdminTab === 'proctored' && (
+        <div className="space-y-8">
+          
+          {/* Generation Alerts */}
+          {generationMsg && (
+            <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-200 flex items-center justify-between gap-3 shadow-xs animate-in fade-in">
+              <div className="flex items-center gap-2.5">
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                <span className="font-semibold">{generationMsg}</span>
+              </div>
+              <button onClick={() => setGenerationMsg(null)}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {generationError && (
+            <div className="p-4 rounded-2xl bg-red-50 dark:bg-red-950/50 border border-red-300 dark:border-red-800 text-xs text-red-800 dark:text-red-200 flex items-center justify-between gap-3 shadow-xs animate-in fade-in">
+              <div className="flex items-center gap-2.5">
+                <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
+                <span className="font-semibold">{generationError}</span>
+              </div>
+              <button onClick={() => setGenerationError(null)}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {/* Form: Generate & Launch Proctored Test */}
+          <form
+            onSubmit={handleCreateProctoredTest}
+            className="p-6 sm:p-8 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-sm space-y-6"
+          >
+            <div className="flex items-center justify-between pb-4 border-b border-neutral-100 dark:border-neutral-800">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                  <ShieldAlert className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-lg font-bold text-neutral-900 dark:text-white">
+                    Create & Trigger 3-Hour Proctored NEET-UG Test
+                  </h2>
+                  <p className="text-xs text-neutral-500">
+                    Pulls 180 NCERT Moderate questions (45P + 45C + 45B + 45Z) with strict anti-cheating full-screen proctoring.
+                  </p>
+                </div>
+              </div>
+
+              <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950 border border-indigo-200 dark:border-indigo-800 text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
+                <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
+                <span>Auto-Top-Up via Gemini API</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-xs">
+              
+              {/* Test Title Input */}
+              <div className="space-y-1.5 md:col-span-2">
+                <label className="font-bold text-neutral-700 dark:text-neutral-300">
+                  Proctored Test Title
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={testTitle}
+                  onChange={e => setTestTitle(e.target.value)}
+                  placeholder="e.g. All-India NEET-UG Live Proctored Mock Test #1"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-white font-medium focus:ring-2 focus:ring-indigo-500 outline-none"
+                />
+              </div>
+
+              {/* Start Mode Options */}
+              <div className="space-y-2">
+                <label className="font-bold text-neutral-700 dark:text-neutral-300">
+                  Test Start Time Schedule
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setStartMode('now')}
+                    className={`py-2.5 px-3 rounded-xl font-bold border flex items-center justify-center gap-1.5 transition-all ${
+                      startMode === 'now'
+                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                        : 'bg-neutral-50 dark:bg-neutral-800 border-neutral-300 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300'
+                    }`}
+                  >
+                    <Zap className="w-3.5 h-3.5" />
+                    <span>Start Now (Instant)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setStartMode('scheduled')}
+                    className={`py-2.5 px-3 rounded-xl font-bold border flex items-center justify-center gap-1.5 transition-all ${
+                      startMode === 'scheduled'
+                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                        : 'bg-neutral-50 dark:bg-neutral-800 border-neutral-300 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300'
+                    }`}
+                  >
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span>Schedule for Later</span>
+                  </button>
+                </div>
+
+                {startMode === 'scheduled' && (
+                  <div className="pt-2 animate-in fade-in">
+                    <input
+                      type="datetime-local"
+                      required={startMode === 'scheduled'}
+                      value={scheduledDateTime}
+                      onChange={e => setScheduledDateTime(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-white text-xs outline-none"
+                    />
+                    <p className="text-[10px] text-neutral-400 mt-1">
+                      Students will see a live countdown timer until this exact start moment arrives.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Duration Settings */}
+              <div className="space-y-2">
+                <label className="font-bold text-neutral-700 dark:text-neutral-300">
+                  Exam Duration
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min="30"
+                    max="300"
+                    value={durationMinutes}
+                    onChange={e => setDurationMinutes(Number(e.target.value))}
+                    className="w-32 px-3.5 py-2.5 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-white font-mono font-bold text-xs"
+                  />
+                  <span className="text-neutral-500 font-semibold">Minutes (3 Hours NTA Standard)</span>
+                </div>
+                <p className="text-[10px] text-neutral-400">
+                  Default: 180 Minutes (10,800 seconds) with autosave every 30 seconds.
+                </p>
+              </div>
+
+              {/* Student Checklist Selection */}
+              <div className="space-y-2 md:col-span-2 pt-2 border-t border-neutral-100 dark:border-neutral-800">
+                <div className="flex items-center justify-between">
+                  <label className="font-bold text-neutral-700 dark:text-neutral-300">
+                    Assign Students ({selectAllUsers ? students.length : selectedUserIds.length} Selected)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (selectAllUsers) {
+                        setSelectAllUsers(false);
+                        setSelectedUserIds([]);
+                      } else {
+                        setSelectAllUsers(true);
+                        setSelectedUserIds(students.map(s => s.profile.id));
+                      }
+                    }}
+                    className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                  >
+                    {selectAllUsers ? 'Deselect All' : 'Select All Students'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 max-h-48 overflow-y-auto p-1">
+                  {students.map(s => {
+                    const isChecked = selectAllUsers || selectedUserIds.includes(s.profile.id);
+
+                    return (
+                      <label
+                        key={s.profile.id}
+                        className={`flex items-center gap-2.5 p-2.5 rounded-xl border cursor-pointer transition-colors ${
+                          isChecked
+                            ? 'bg-indigo-50/70 dark:bg-indigo-950/40 border-indigo-300 dark:border-indigo-800'
+                            : 'bg-neutral-50 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={e => {
+                            if (selectAllUsers) {
+                              setSelectAllUsers(false);
+                              setSelectedUserIds(students.filter(other => other.profile.id !== s.profile.id).map(o => o.profile.id));
+                            } else {
+                              if (e.target.checked) {
+                                setSelectedUserIds(prev => [...prev, s.profile.id]);
+                              } else {
+                                setSelectedUserIds(prev => prev.filter(id => id !== s.profile.id));
+                              }
+                            }
+                          }}
+                          className="rounded text-indigo-600 focus:ring-indigo-500"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="font-bold text-neutral-900 dark:text-white truncate">
+                            {s.profile.full_name}
+                          </div>
+                          <div className="text-[10px] text-neutral-400 truncate">
+                            {s.profile.email}
+                          </div>
+                        </div>
+                        {s.isOnline && (
+                          <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" title="Online now" />
+                        )}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Launch Button */}
+            <div className="pt-4 border-t border-neutral-100 dark:border-neutral-800 flex items-center justify-end gap-3">
+              <button
+                type="submit"
+                disabled={isGenerating}
+                className="px-6 py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-extrabold text-xs sm:text-sm flex items-center gap-2 shadow-lg hover:shadow-indigo-500/25 transition-all"
+              >
+                {isGenerating ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Assembling 180 NCERT Questions via Gemini...</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-4 h-4 fill-white" />
+                    <span>Generate & Launch Proctored NEET Test</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+
+          {/* Section 2: Live Proctored Tests Monitor Table */}
+          <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 shadow-sm overflow-hidden space-y-4 p-5 sm:p-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-neutral-100 dark:border-neutral-800 gap-2">
+              <div>
+                <h3 className="text-base font-bold text-neutral-900 dark:text-white flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-indigo-600" />
+                  Live Proctored Tests Monitor
+                </h3>
+                <p className="text-xs text-neutral-500">
+                  Track student test progression, real-time proctoring tab-switch flags, and final NTA scores out of 720.
+                </p>
+              </div>
+
+              <div className="text-xs font-mono font-bold text-neutral-400">
+                {proctoredTests.length} Total Tests Generated
+              </div>
+            </div>
+
+            {proctoredTests.length === 0 ? (
+              <div className="py-12 text-center text-xs text-neutral-400 space-y-2">
+                <ShieldAlert className="w-8 h-8 mx-auto text-neutral-300 dark:text-neutral-700" />
+                <p className="font-semibold text-neutral-600 dark:text-neutral-300">
+                  No proctored tests triggered yet.
+                </p>
+                <p className="text-[11px]">
+                  Use the generator above to trigger your first live or scheduled 180-Q examination!
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-6">
+                {proctoredTests.map((t: any) => (
+                  <div
+                    key={t.id}
+                    className="p-5 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-850 space-y-4"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-neutral-200 dark:border-neutral-700/60 gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-sm sm:text-base text-neutral-900 dark:text-white">
+                            {t.title}
+                          </span>
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 font-bold">
+                            180 Questions (720M)
+                          </span>
+                        </div>
+                        <div className="text-xs text-neutral-400 mt-0.5 flex items-center gap-2">
+                          <span>Scheduled: {new Date(t.scheduled_start_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span>
+                          <span>&bull;</span>
+                          <span>Duration: {t.duration_minutes || 180} mins</span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => handleDeleteTest(t.id)}
+                          className="px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 text-xs font-semibold flex items-center gap-1 transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete Test</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Assigned Students Roster */}
+                    <div className="space-y-2">
+                      <div className="text-xs font-bold text-neutral-500 uppercase tracking-wider">
+                        Assigned Students & Live Status ({t.assignments?.length || 0})
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                        {(t.assignments || []).map((asg: any) => {
+                          let badge = (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-neutral-200 text-neutral-700 dark:bg-neutral-700 dark:text-neutral-300">
+                              Pending Start
+                            </span>
+                          );
+
+                          if (asg.status === 'in_progress') {
+                            badge = (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 animate-pulse flex items-center gap-1">
+                                <Circle className="w-2 h-2 fill-blue-600" /> Exam In Progress
+                              </span>
+                            );
+                          } else if (asg.status === 'submitted') {
+                            badge = (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 flex items-center gap-1">
+                                <Check className="w-3 h-3 text-emerald-600" /> Completed
+                              </span>
+                            );
+                          } else if (asg.status === 'auto_submitted_violation') {
+                            badge = (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 flex items-center gap-1">
+                                <AlertTriangle className="w-3 h-3 text-red-600" /> Auto-Terminated (3 Strikes)
+                              </span>
+                            );
+                          }
+
+                          return (
+                            <div
+                              key={asg.id || asg.user_id}
+                              className="p-3.5 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 space-y-2"
+                            >
+                              <div className="flex items-center justify-between">
+                                <div className="font-bold text-xs text-neutral-900 dark:text-white truncate">
+                                  {asg.student_name}
+                                </div>
+                                {badge}
+                              </div>
+
+                              <div className="text-[11px] text-neutral-400 truncate">
+                                {asg.student_email}
+                              </div>
+
+                              <div className="pt-2 border-t border-neutral-100 dark:border-neutral-700 flex items-center justify-between text-xs">
+                                <div>
+                                  <span className="text-[10px] text-neutral-400">Score: </span>
+                                  <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">
+                                    {asg.score !== null && asg.score !== undefined ? `${asg.score} / 720` : '—'}
+                                  </span>
+                                </div>
+
+                                <div>
+                                  <span className="text-[10px] text-neutral-400">Warnings: </span>
+                                  <span className={`font-mono font-bold ${asg.tab_switches >= 3 ? 'text-red-600' : asg.tab_switches > 0 ? 'text-amber-500' : 'text-emerald-500'}`}>
+                                    {asg.tab_switches || 0}/3 Strikes
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* TAB 2: COHORT INTELLIGENCE & LEADERBOARD */}
+      {/* ============================================================== */}
+      {activeAdminTab === 'cohort' && (
+        <div className="space-y-6">
 
       {/* Cohort Key Metrics */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -371,6 +878,8 @@ export default function AdminDashboardPage() {
           </div>
         )}
       </div>
+        </div>
+      )}
 
       {/* Individual Student Detailed Drill-Down Modal */}
       {selectedStudent && (

@@ -34,7 +34,8 @@ import {
   Timer,
   Pencil,
   Check,
-  X
+  X,
+  Lock
 } from 'lucide-react';
 
 export default function StudentDashboardPage() {
@@ -78,6 +79,59 @@ export default function StudentDashboardPage() {
     minutes: 0,
     seconds: 0,
   });
+
+  // Assigned Proctored Test States
+  const [assignedTest, setAssignedTest] = useState<any | null>(null);
+  const [proctoredCountdown, setProctoredCountdown] = useState<{
+    hours: number;
+    minutes: number;
+    seconds: number;
+    isLive: boolean;
+  }>({ hours: 0, minutes: 0, seconds: 0, isLive: false });
+
+  // 10-Second polling for Assigned Proctored Tests
+  useEffect(() => {
+    if (!user?.id) return;
+    async function checkAssignedTests() {
+      try {
+        const res = await fetch(`/api/student/assigned-tests?userId=${encodeURIComponent(user!.id)}`);
+        const json = await res.json();
+        if (json.success && json.activeTest) {
+          setAssignedTest(json.activeTest);
+        } else {
+          setAssignedTest(null);
+        }
+      } catch (e) {}
+    }
+
+    checkAssignedTests();
+    const interval = setInterval(checkAssignedTests, 10000);
+    return () => clearInterval(interval);
+  }, [user?.id]);
+
+  // Second-by-second countdown for the assigned test
+  useEffect(() => {
+    if (!assignedTest?.scheduled_start_at) return;
+
+    const updateTestTimer = () => {
+      const startMs = new Date(assignedTest.scheduled_start_at).getTime();
+      const nowMs = Date.now();
+      const diff = startMs - nowMs;
+
+      if (diff <= 0) {
+        setProctoredCountdown({ hours: 0, minutes: 0, seconds: 0, isLive: true });
+      } else {
+        const h = Math.floor(diff / (1000 * 60 * 60));
+        const m = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
+        const s = Math.floor((diff % (1000 * 60)) / 1000);
+        setProctoredCountdown({ hours: h, minutes: m, seconds: s, isLive: false });
+      }
+    };
+
+    updateTestTimer();
+    const timer = setInterval(updateTestTimer, 1000);
+    return () => clearInterval(timer);
+  }, [assignedTest]);
 
   useEffect(() => {
     const neetDate = new Date('2027-05-02T14:00:00+05:30').getTime();
@@ -304,6 +358,72 @@ export default function StudentDashboardPage() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+
+      {/* ASSIGNED PROCTORED NEET TEST BANNER (LIVE OR COUNTDOWN) */}
+      {assignedTest && (
+        <div className={`rounded-2xl p-5 border shadow-lg transition-all ${
+          proctoredCountdown.isLive
+            ? 'bg-gradient-to-r from-red-600 via-rose-600 to-indigo-700 text-white border-red-400 ring-4 ring-red-500/20'
+            : 'bg-gradient-to-r from-indigo-900 via-indigo-800 to-purple-900 text-white border-indigo-500/40 shadow-indigo-900/20'
+        }`}>
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="w-12 h-12 rounded-xl bg-white/15 backdrop-blur-xs flex items-center justify-center shrink-0 border border-white/20">
+                <ShieldAlert className="w-7 h-7 text-white" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className={`text-[10px] px-2.5 py-0.5 rounded-full font-black uppercase tracking-wider ${
+                    proctoredCountdown.isLive
+                      ? 'bg-white text-red-700 animate-pulse'
+                      : 'bg-indigo-300/30 text-indigo-100'
+                  }`}>
+                    {proctoredCountdown.isLive ? '🔴 LIVE NOW — PROCTORED EXAM' : '📅 SCHEDULED PROCTORED TEST'}
+                  </span>
+                  <span className="text-[11px] text-white/80 font-mono">180 Questions (720 Marks)</span>
+                </div>
+                <h2 className="text-lg sm:text-xl font-black mt-1 text-white">
+                  {assignedTest.title}
+                </h2>
+                <p className="text-xs text-white/80 mt-0.5">
+                  Strict 3-Hour NTA NEET-UG Simulation &bull; Mandatory Fullscreen & Anti-Cheating Protocol
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 w-full sm:w-auto shrink-0 justify-between sm:justify-end">
+              {!proctoredCountdown.isLive && (
+                <div className="text-right">
+                  <div className="text-[10px] uppercase font-bold text-indigo-200">Test Unlocks In</div>
+                  <div className="text-lg sm:text-xl font-mono font-black text-amber-300">
+                    {String(proctoredCountdown.hours).padStart(2, '0')}:
+                    {String(proctoredCountdown.minutes).padStart(2, '0')}:
+                    {String(proctoredCountdown.seconds).padStart(2, '0')}
+                  </div>
+                </div>
+              )}
+
+              {proctoredCountdown.isLive ? (
+                <Link
+                  href={`/proctored-test/${assignedTest.test_id}`}
+                  className="px-5 py-3 rounded-xl bg-white text-red-700 hover:bg-neutral-100 font-black text-xs sm:text-sm flex items-center gap-2 shadow-xl hover:scale-105 transition-all"
+                >
+                  <Play className="w-4 h-4 fill-red-700 text-red-700" />
+                  <span>Start Exam Now</span>
+                </Link>
+              ) : (
+                <button
+                  disabled
+                  className="px-4 py-2.5 rounded-xl bg-white/20 text-white/60 font-bold text-xs flex items-center gap-1.5 cursor-not-allowed"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Unlocks at {new Date(assignedTest.scheduled_start_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
       
       {/* Welcome Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between pb-6 border-b border-neutral-200 dark:border-neutral-800 gap-4">

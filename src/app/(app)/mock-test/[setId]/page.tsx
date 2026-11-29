@@ -3,11 +3,10 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
-import { submitTestAttempt } from '@/lib/questionService';
+import { submitTestAttempt, recordQuestionAttempt, toggleQuestionBookmark, fetchUserBookmarks } from '@/lib/questionService';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase/client';
 import { Question, Subject, TestAttempt, SubmissionType } from '@/types/database';
 import { MathText } from '@/components/MathText';
-import { recordQuestionAttempt } from '@/lib/questionService';
 import { 
   ShieldAlert, 
   Clock, 
@@ -29,6 +28,7 @@ import {
   Layers,
   X,
   Play,
+  Star,
 } from 'lucide-react';
 
 type QuestionStatus = 'not_visited' | 'not_answered' | 'answered' | 'marked_review' | 'answered_marked_review';
@@ -68,6 +68,34 @@ export default function MockExamEnginePage() {
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [statuses, setStatuses] = useState<Record<number, QuestionStatus>>({});
   const [isMobilePaletteOpen, setIsMobilePaletteOpen] = useState(false);
+  const [bookmarkedIds, setBookmarkedIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    async function loadBookmarks() {
+      if (!user?.id) return;
+      try {
+        const { bookmarkedQuestionIds } = await fetchUserBookmarks(user.id);
+        const map: Record<string, boolean> = {};
+        bookmarkedQuestionIds.forEach(id => {
+          map[id] = true;
+        });
+        setBookmarkedIds(map);
+      } catch (e) {
+        console.warn('Error loading bookmarks:', e);
+      }
+    }
+    loadBookmarks();
+  }, [user?.id]);
+
+  const handleToggleBookmark = async (q: Question) => {
+    if (!q) return;
+    const nextState = !bookmarkedIds[q.id];
+    setBookmarkedIds(prev => ({ ...prev, [q.id]: nextState }));
+    const res = await toggleQuestionBookmark({ userId: user?.id, question: q });
+    if (!res || res.success === false) {
+      setBookmarkedIds(prev => ({ ...prev, [q.id]: !nextState }));
+    }
+  };
 
   // Local Storage Mock Test Backup State (Safety Guard against network drops & page refresh)
   const backupKey = `neet_mock_backup_${setId}_${user?.id || 'student'}`;
@@ -299,7 +327,7 @@ export default function MockExamEnginePage() {
       submission_type: type,
     });
 
-    // Asynchronously record individual answered questions for review & analytics
+    // Asynchronously record individual answered questions and log wrong answers into Mistake Notebook
     questions.forEach((q, idx) => {
       const chosen = answers[idx];
       if (chosen !== undefined) {
@@ -309,6 +337,22 @@ export default function MockExamEnginePage() {
           selectedOption: chosen,
           mode: 'mock_test',
         }).catch(() => {});
+
+        // Auto-log incorrectly answered questions to Supabase mistakes table
+        if (chosen !== q.correct_option) {
+          fetch('/api/mistakes', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              userId: user?.id || 'student-guest',
+              questionId: q.id,
+              question: q,
+              selectedOption: chosen,
+              source: `mock_test_set_${setId}`,
+              isReattempt: false,
+            }),
+          }).catch(() => {});
+        }
       }
     });
 
@@ -837,7 +881,7 @@ export default function MockExamEnginePage() {
                           </span>
                         </div>
 
-                        <div>
+                        <div className="flex items-center gap-2">
                           {isRight && (
                             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 flex items-center gap-1">
                               <CheckCircle2 className="w-3.5 h-3.5" /> +4 Marks
@@ -853,6 +897,15 @@ export default function MockExamEnginePage() {
                               0 Marks (Unattempted)
                             </span>
                           )}
+
+                          <button
+                            type="button"
+                            onClick={() => handleToggleBookmark(q)}
+                            className="p-1 rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+                            title={bookmarkedIds[q.id] ? "Starred in Bookmarks" : "Star / Bookmark Question"}
+                          >
+                            <Star className={`w-3.5 h-3.5 ${bookmarkedIds[q.id] ? 'fill-amber-400 text-amber-400' : 'text-neutral-400'}`} />
+                          </button>
                         </div>
                       </div>
 
@@ -1071,10 +1124,21 @@ export default function MockExamEnginePage() {
                 </span>
               </div>
 
-              <div className="flex items-center gap-2 font-mono text-[11px]">
-                <span className="text-emerald-600 font-bold">+4</span>
-                <span className="text-neutral-300">|</span>
-                <span className="text-red-500 font-bold">-1</span>
+              <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2 font-mono text-[11px]">
+                  <span className="text-emerald-600 font-bold">+4</span>
+                  <span className="text-neutral-300">|</span>
+                  <span className="text-red-500 font-bold">-1</span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleToggleBookmark(currentQ)}
+                  className="p-1 rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+                  title={bookmarkedIds[currentQ.id] ? "Starred in Bookmarks" : "Star / Bookmark Question"}
+                >
+                  <Star className={`w-3.5 h-3.5 ${bookmarkedIds[currentQ.id] ? 'fill-amber-400 text-amber-400' : 'text-neutral-400'}`} />
+                </button>
               </div>
             </div>
 

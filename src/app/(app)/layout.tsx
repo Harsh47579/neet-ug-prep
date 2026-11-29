@@ -86,7 +86,7 @@ export default function AppShellLayout({
   }
 
   // Auto-hide the sidebar/menu during active 3-hour Proctored Mock Test
-  const isInsideActiveExam = pathname?.startsWith('/mock-test/') && pathname !== '/mock-test';
+  const isInsideActiveExam = (pathname?.startsWith('/mock-test/') && pathname !== '/mock-test') || pathname?.startsWith('/proctored-test');
 
   if (isInsideActiveExam) {
     return <>{children}</>;

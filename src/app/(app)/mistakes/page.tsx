@@ -156,6 +156,30 @@ export default function MistakeNotebookPage() {
     }
   };
 
+  // Handle Explicit "Mark as Mastered"
+  const handleMarkAsMastered = async (mistake: MistakeRecord) => {
+    try {
+      const res = await fetch('/api/mistakes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: user?.id || 'student-guest',
+          questionId: mistake.question_id,
+          question: mistake.question_snapshot,
+          isResolved: true,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        setMistakes(prev =>
+          prev.map(m => (m.question_id === mistake.question_id ? { ...m, is_mastered: true, is_resolved: true } : m))
+        );
+      }
+    } catch (e) {
+      console.error('Mark as mastered error:', e);
+    }
+  };
+
   // Handle Remove Bookmark
   const handleRemoveBookmark = async (questionId: string) => {
     try {
@@ -403,20 +427,30 @@ export default function MistakeNotebookPage() {
                         {m.is_mastered ? (
                           <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 flex items-center gap-1 border border-emerald-300 dark:border-emerald-800">
                             <Award className="w-3.5 h-3.5 text-emerald-600" />
-                            MASTERED (2/2 Solves)
+                            MASTERED (Resolved)
                           </span>
                         ) : (
-                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                            {m.correct_reattempts_count === 1 ? '1/2 Correct (Need 1 more)' : 'Needs Re-Attempt'}
-                          </span>
+                          <>
+                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                              {m.correct_reattempts_count === 1 ? '1/2 Correct' : 'Unresolved'}
+                            </span>
+                            <button
+                              onClick={() => handleMarkAsMastered(m)}
+                              className="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/70 dark:hover:bg-emerald-900 text-emerald-800 dark:text-emerald-300 flex items-center gap-1 border border-emerald-300 dark:border-emerald-800 transition-colors shadow-2xs"
+                              title="Mark question as mastered and resolved"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>Mark as Mastered</span>
+                            </button>
+                          </>
                         )}
 
                         <button
                           onClick={() => handleRemoveMistake(m.id)}
-                          className="p-1 rounded text-neutral-400 hover:text-red-500 transition-colors"
+                          className="p-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 text-neutral-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
                           title="Remove from notebook"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
@@ -566,10 +600,11 @@ export default function MistakeNotebookPage() {
 
                       <button
                         onClick={() => handleRemoveBookmark(b.question_id)}
-                        className="px-2.5 py-1 rounded-lg border border-neutral-200 dark:border-neutral-700 text-neutral-500 hover:text-red-500 text-[11px] flex items-center gap-1 transition-colors"
+                        className="px-2.5 py-1 rounded-lg border border-neutral-200 dark:border-neutral-700 text-neutral-500 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 text-[11px] font-semibold flex items-center gap-1 transition-colors"
+                        title="Remove bookmark"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        Unstar
+                        <span>Remove</span>
                       </button>
                     </div>
 

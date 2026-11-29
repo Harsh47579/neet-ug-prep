@@ -289,6 +289,21 @@ export async function fetchUserPracticeAttempts({
   }
 }
 
+// Fetch Bookmarked Question IDs for active user
+export async function fetchUserBookmarks(userId?: string): Promise<{ bookmarkedQuestionIds: string[] }> {
+  try {
+    const res = await fetch(`/api/bookmarks?userId=${encodeURIComponent(userId || 'student-guest')}`);
+    const json = await res.json();
+    if (json.success && Array.isArray(json.bookmarkedQuestionIds)) {
+      return { bookmarkedQuestionIds: json.bookmarkedQuestionIds };
+    }
+    return { bookmarkedQuestionIds: [] };
+  } catch (e) {
+    console.warn('Failed to fetch user bookmarks:', e);
+    return { bookmarkedQuestionIds: [] };
+  }
+}
+
 // Toggle Star/Bookmark on Question
 export async function toggleQuestionBookmark({
   userId,
