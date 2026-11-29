@@ -34,6 +34,11 @@ CREATE POLICY "Users can view practice attempts"
   ON public.practice_attempts FOR SELECT
   USING (true);
 
+DROP POLICY IF EXISTS "Users can delete practice attempts" ON public.practice_attempts;
+CREATE POLICY "Users can delete practice attempts"
+  ON public.practice_attempts FOR DELETE
+  USING (true);
+
 -- 2. Allow open reading of questions and cheatsheets so students can practice without login blockers
 DROP POLICY IF EXISTS "Anyone authenticated can read questions" ON public.questions;
 DROP POLICY IF EXISTS "Anyone can read questions" ON public.questions;

@@ -232,6 +232,63 @@ export async function recordQuestionAttempt({
   }
 }
 
+// Reset Practice Progress Service
+export async function resetPracticeProgress({
+  userId,
+  scope,
+  subject,
+  chapter,
+}: {
+  userId?: string;
+  scope: 'filter' | 'all';
+  subject?: string;
+  chapter?: string;
+}) {
+  try {
+    const res = await fetch('/api/practice-attempt', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: userId || 'student-guest',
+        scope,
+        subject,
+        chapter,
+      }),
+    });
+    return await res.json();
+  } catch (e) {
+    console.error('Failed to reset practice progress:', e);
+    return { success: false, error: 'Network error resetting practice progress' };
+  }
+}
+
+// Fetch Previous Practice Attempts for loaded questions
+export async function fetchUserPracticeAttempts({
+  userId,
+  questionIds,
+  subject,
+  chapter,
+}: {
+  userId?: string;
+  questionIds?: string[];
+  subject?: string;
+  chapter?: string;
+}) {
+  try {
+    const params = new URLSearchParams();
+    if (userId) params.set('userId', userId);
+    if (subject && subject !== 'All') params.set('subject', subject);
+    if (chapter && chapter !== 'All Chapters') params.set('chapter', chapter);
+    if (questionIds && questionIds.length > 0) params.set('questionIds', questionIds.join(','));
+
+    const res = await fetch(`/api/practice-attempt?${params.toString()}`);
+    return await res.json();
+  } catch (e) {
+    console.warn('Failed to fetch user practice attempts:', e);
+    return { success: false, attempts: [] };
+  }
+}
+
 // Toggle Star/Bookmark on Question
 export async function toggleQuestionBookmark({
   userId,

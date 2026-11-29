@@ -3,8 +3,9 @@
 import React, { useState, useEffect } from 'react';
 import { Subject, Difficulty, Question } from '@/types/database';
 import { useAuth } from '@/context/AuthContext';
-import { fetchQuestions, fetchChaptersForSubject, recordQuestionAttempt, toggleQuestionBookmark } from '@/lib/questionService';
+import { fetchQuestions, fetchChaptersForSubject, recordQuestionAttempt, toggleQuestionBookmark, fetchUserPracticeAttempts } from '@/lib/questionService';
 import { MathText } from '@/components/MathText';
+import { ResetPracticeModal } from '@/components/ResetPracticeModal';
 import { 
   Stethoscope, 
   CheckCircle2, 
@@ -17,7 +18,8 @@ import {
   Database,
   BookmarkCheck,
   FileQuestion,
-  Star
+  Star,
+  Check
 } from 'lucide-react';
 
 export default function StoryPracticePage() {
@@ -40,6 +42,10 @@ export default function StoryPracticePage() {
   const [totalCount, setTotalCount] = useState(0);
   const [selectedOptions, setSelectedOptions] = useState<Record<string, number>>({});
   const [isLoading, setIsLoading] = useState(true);
+
+  // Reset Modal & notification
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [resetNotification, setResetNotification] = useState<string | null>(null);
 
   // Live session score
   const [score, setScore] = useState({ correct: 0, attempted: 0, netMarks: 0 });
@@ -74,10 +80,40 @@ export default function StoryPracticePage() {
       setTotalPages(res.totalPages || 1);
       setTotalCount(res.totalCount || 0);
       setCurrentIndex(0);
+
+      // Fetch user's previous attempts for these questions if available
+      if (user?.id && res.questions.length > 0) {
+        try {
+          const qIds = res.questions.map(q => q.id);
+          const attemptsRes = await fetchUserPracticeAttempts({
+            userId: user.id,
+            questionIds: qIds,
+          });
+          if (attemptsRes?.success && Array.isArray(attemptsRes.attempts)) {
+            const loadedOpts: Record<string, number> = {};
+            let att = 0;
+            let corr = 0;
+            attemptsRes.attempts.forEach((a: any) => {
+              loadedOpts[a.question_id] = a.selected_option;
+              att++;
+              if (a.is_correct) corr++;
+            });
+            setSelectedOptions(loadedOpts);
+            setScore({
+              attempted: att,
+              correct: corr,
+              netMarks: (corr * 4) - ((att - corr) * 1),
+            });
+          }
+        } catch (e) {
+          console.warn('Error loading practice attempts:', e);
+        }
+      }
+
       setIsLoading(false);
     }
     loadData();
-  }, [selectedSubject, selectedChapter, selectedDifficulty, pyqOnly, page]);
+  }, [selectedSubject, selectedChapter, selectedDifficulty, pyqOnly, page, user?.id]);
 
   const currentQ = questions[currentIndex];
   const userChoice = currentQ ? selectedOptions[currentQ.id] : undefined;
@@ -116,6 +152,16 @@ export default function StoryPracticePage() {
     setSelectedOptions({});
     setScore({ correct: 0, attempted: 0, netMarks: 0 });
     setCurrentIndex(0);
+  };
+
+  const handleResetComplete = (scope: 'filter' | 'all', message: string) => {
+    setSelectedOptions({});
+    setScore({ correct: 0, attempted: 0, netMarks: 0 });
+    setCurrentIndex(0);
+    setResetNotification(message);
+    setTimeout(() => {
+      setResetNotification(null);
+    }, 6000);
   };
 
   return (
@@ -232,11 +278,39 @@ export default function StoryPracticePage() {
             </button>
           </div>
 
-          <div className="text-neutral-500 font-mono text-[11px]">
-            {questions.length} Scenarios Available
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setShowResetModal(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/60 text-xs font-bold transition-all shadow-2xs hover:scale-[1.02] shrink-0"
+              title="Reset practice attempts and re-solve"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-red-600 dark:text-red-400" />
+              <span>Reset Progress</span>
+            </button>
+
+            <div className="text-neutral-500 font-mono text-[11px] shrink-0">
+              {totalCount || questions.length} Scenarios Available
+            </div>
           </div>
         </div>
       </div>
+
+      {/* Reset Success Notice Banner */}
+      {resetNotification && (
+        <div className="flex items-center justify-between p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-300 animate-in fade-in">
+          <div className="flex items-center gap-2">
+            <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span className="font-semibold">{resetNotification}</span>
+          </div>
+          <button
+            onClick={() => setResetNotification(null)}
+            className="text-emerald-600 dark:text-emerald-400 hover:text-emerald-800 p-0.5"
+          >
+            <XCircle className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Main Question Card */}
       {isLoading ? (
@@ -428,6 +502,17 @@ export default function StoryPracticePage() {
           </div>
         </div>
       )}
+
+      {/* Reset Practice Progress Modal */}
+      <ResetPracticeModal
+        isOpen={showResetModal}
+        onClose={() => setShowResetModal(false)}
+        userId={user?.id}
+        selectedSubject={selectedSubject}
+        selectedChapter={selectedChapter}
+        questionCount={totalCount || questions.length}
+        onResetComplete={handleResetComplete}
+      />
     </div>
   );
 }

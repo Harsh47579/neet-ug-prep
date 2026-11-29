@@ -238,6 +238,11 @@ CREATE POLICY "Users can view practice attempts"
   ON public.practice_attempts FOR SELECT
   USING (true);
 
+DROP POLICY IF EXISTS "Users can delete practice attempts" ON public.practice_attempts;
+CREATE POLICY "Users can delete practice attempts"
+  ON public.practice_attempts FOR DELETE
+  USING (true);
+
 -- Test Attempts: Students insert & read their own, Admins inspect all
 DROP POLICY IF EXISTS "Users can insert their test attempts" ON public.test_attempts;
 CREATE POLICY "Users can insert their test attempts"
