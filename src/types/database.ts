@@ -60,6 +60,19 @@ export interface StudyTarget {
   created_at: string;
 }
 
+export type StudyPlanSubject = 'Physics' | 'Chemistry' | 'Botany' | 'Zoology' | 'General';
+
+export interface StudyPlan {
+  id: string;
+  user_id: string;
+  title: string;
+  subject: StudyPlanSubject;
+  target_time?: string | null;
+  plan_date: string;
+  is_completed: boolean;
+  created_at?: string;
+}
+
 export interface Cheatsheet {
   id: string;
   subject: Subject;

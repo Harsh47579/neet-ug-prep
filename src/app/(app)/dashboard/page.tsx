@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase/client';
-import { TestAttempt, StudyTarget } from '@/types/database';
+import { TestAttempt, StudyTarget, StudyPlan, StudyPlanSubject } from '@/types/database';
 import { KaTexFormula } from '@/components/KaTexFormula';
 import { MathText } from '@/components/MathText';
 import { 
@@ -31,20 +31,41 @@ import {
   Flame,
   Hourglass,
   Calendar,
-  Timer
+  Timer,
+  Pencil,
+  Check,
+  X
 } from 'lucide-react';
 
 export default function StudentDashboardPage() {
-  const { user, role, isLoading: authLoading, todos, isLoadingTodos, addTodo, toggleTodo, deleteTodo } = useAuth();
+  const { 
+    user, 
+    role, 
+    isLoading: authLoading, 
+    studyPlans, 
+    isLoadingPlans, 
+    addStudyPlan, 
+    toggleStudyPlan, 
+    updateStudyPlan, 
+    deleteStudyPlan, 
+    fetchStudyPlans 
+  } = useAuth();
   const router = useRouter();
 
   const [attempts, setAttempts] = useState<TestAttempt[]>([]);
   const [isLoadingAttempts, setIsLoadingAttempts] = useState(true);
 
-  // Todo input state
-  const [todoText, setTodoText] = useState('');
-  const [todoCategory, setTodoCategory] = useState<StudyTarget['category']>('Physics');
-  const [isAddingTodo, setIsAddingTodo] = useState(false);
+  // Study Planner State (CRUD per student)
+  const [plannerFilter, setPlannerFilter] = useState<'today' | 'all'>('today');
+  const [taskTitle, setTaskTitle] = useState('');
+  const [taskSubject, setTaskSubject] = useState<StudyPlanSubject>('Physics');
+  const [taskTime, setTaskTime] = useState('');
+  const [isAddingPlan, setIsAddingPlan] = useState(false);
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editSubject, setEditSubject] = useState<StudyPlanSubject>('General');
+  const [editTime, setEditTime] = useState('');
 
   const [practiceHistory, setPracticeHistory] = useState<any[]>([]);
   const [practiceStats, setPracticeStats] = useState<any>(null);
@@ -196,19 +217,77 @@ export default function StudentDashboardPage() {
     };
   }, [attempts, practiceStats]);
 
-  // Handle Todo Submit
-  const handleAddTodo = async (e: React.FormEvent) => {
+  // Today's date string
+  const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
+
+  // Filtered study plans based on "today" vs "all"
+  const displayedPlans = useMemo(() => {
+    if (plannerFilter === 'today') {
+      return studyPlans.filter(p => !p.plan_date || p.plan_date === todayStr);
+    }
+    return studyPlans;
+  }, [studyPlans, plannerFilter, todayStr]);
+
+  const completedPlans = displayedPlans.filter(p => p.is_completed).length;
+  const totalPlans = displayedPlans.length;
+  const planPercentage = totalPlans > 0 ? Math.round((completedPlans / totalPlans) * 100) : 0;
+
+  // Handle Add Plan
+  const handleAddPlan = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!todoText.trim()) return;
-    setIsAddingTodo(true);
-    await addTodo(todoText.trim(), todoCategory);
-    setTodoText('');
-    setIsAddingTodo(false);
+    if (!taskTitle.trim() || isAddingPlan) return;
+    setIsAddingPlan(true);
+    await addStudyPlan(taskTitle.trim(), taskSubject, taskTime.trim() || undefined, todayStr);
+    setTaskTitle('');
+    setTaskTime('');
+    setIsAddingPlan(false);
+    setShowAddForm(false);
   };
 
-  const completedTodos = todos.filter(t => t.completed).length;
-  const totalTodos = todos.length;
-  const todoPercentage = totalTodos > 0 ? Math.round((completedTodos / totalTodos) * 100) : 0;
+  // Handle Edit Plan
+  const handleStartEdit = (plan: StudyPlan) => {
+    setEditingTaskId(plan.id);
+    setEditTitle(plan.title);
+    setEditSubject(plan.subject);
+    setEditTime(plan.target_time || '');
+  };
+
+  const handleSaveEdit = async (id: string) => {
+    if (!editTitle.trim()) return;
+    await updateStudyPlan(id, {
+      title: editTitle.trim(),
+      subject: editSubject,
+      target_time: editTime.trim() || null,
+    });
+    setEditingTaskId(null);
+  };
+
+  const handleCancelEdit = () => {
+    setEditingTaskId(null);
+  };
+
+  const handleToggleComplete = async (plan: StudyPlan) => {
+    await toggleStudyPlan(plan.id, !plan.is_completed);
+  };
+
+  const handleDeleteTask = async (id: string) => {
+    await deleteStudyPlan(id);
+  };
+
+  const getSubjectBadgeStyle = (subject: StudyPlanSubject) => {
+    switch (subject) {
+      case 'Physics':
+        return 'bg-blue-100 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300 border-blue-200 dark:border-blue-800';
+      case 'Chemistry':
+        return 'bg-amber-100 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300 border-amber-200 dark:border-amber-800';
+      case 'Botany':
+        return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800';
+      case 'Zoology':
+        return 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300 border-rose-200 dark:border-rose-800';
+      default:
+        return 'bg-purple-100 text-purple-700 dark:bg-purple-950/70 dark:text-purple-300 border-purple-200 dark:border-purple-800';
+    }
+  };
 
   if (authLoading) {
     return (
@@ -525,120 +604,302 @@ export default function StudentDashboardPage() {
           </div>
         </div>
 
-        {/* Right Column (5 cols): Live Supabase To-Do & Target Tracker */}
+        {/* Right Column (5 cols): Personal Daily Study Planner (Supabase study_plans CRUD) */}
         <div className="lg:col-span-5 space-y-6">
           <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 p-5 shadow-xs space-y-4">
             
             {/* Header */}
             <div className="flex items-center justify-between pb-3 border-b border-neutral-100 dark:border-neutral-800">
               <div>
-                <h3 className="text-base font-bold text-neutral-900 dark:text-white">
+                <h3 className="text-base font-bold text-neutral-900 dark:text-white flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-emerald-600" />
                   Daily Study Planner
                 </h3>
-                <p className="text-xs text-neutral-500">Live Supabase todos table CRUD</p>
+                <p className="text-[11px] text-neutral-500">Personal study targets &bull; Supabase <code className="font-mono text-emerald-600 dark:text-emerald-400">study_plans</code></p>
               </div>
 
-              <div className="text-right">
-                <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                  {completedTodos}/{totalTodos} Done
-                </span>
-                <span className="text-[10px] text-neutral-400 block font-mono">
-                  {todoPercentage}%
-                </span>
-              </div>
-            </div>
-
-            {/* Progress bar */}
-            <div className="w-full bg-neutral-100 dark:bg-neutral-800 rounded-full h-1.5 overflow-hidden">
-              <div
-                className="bg-emerald-600 h-1.5 rounded-full transition-all duration-300"
-                style={{ width: `${todoPercentage}%` }}
-              />
-            </div>
-
-            {/* Add To-Do Form */}
-            <form onSubmit={handleAddTodo} className="space-y-2">
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  placeholder="e.g. Revise Optics, 40 Botany PYQs..."
-                  value={todoText}
-                  onChange={e => setTodoText(e.target.value)}
-                  className="flex-1 text-xs px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-                <select
-                  value={todoCategory}
-                  onChange={e => setTodoCategory(e.target.value as any)}
-                  className="text-xs px-2.5 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 focus:outline-none"
-                >
-                  <option value="Physics">Physics</option>
-                  <option value="Chemistry">Chemistry</option>
-                  <option value="Botany">Botany</option>
-                  <option value="Zoology">Zoology</option>
-                  <option value="General">General</option>
-                </select>
+              {/* View Filter Toggle (Today vs All) */}
+              <div className="flex items-center gap-1 p-0.5 bg-neutral-100 dark:bg-neutral-800 rounded-lg text-[11px]">
                 <button
-                  type="submit"
-                  disabled={isAddingTodo || !todoText.trim()}
-                  className="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold shrink-0"
+                  type="button"
+                  onClick={() => setPlannerFilter('today')}
+                  className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
+                    plannerFilter === 'today'
+                      ? 'bg-white dark:bg-neutral-700 text-emerald-600 dark:text-emerald-400 shadow-2xs'
+                      : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
+                  }`}
                 >
-                  <Plus className="w-4 h-4" />
+                  Today
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPlannerFilter('all')}
+                  className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
+                    plannerFilter === 'all'
+                      ? 'bg-white dark:bg-neutral-700 text-emerald-600 dark:text-emerald-400 shadow-2xs'
+                      : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
+                  }`}
+                >
+                  All Tasks
                 </button>
               </div>
-            </form>
+            </div>
 
-            {/* To-Do List Items */}
-            <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-              {isLoadingTodos ? (
-                <div className="space-y-2">
-                  {[1, 2, 3].map(n => (
-                    <div key={n} className="h-10 rounded-lg bg-neutral-100 dark:bg-neutral-800 animate-pulse" />
-                  ))}
-                </div>
-              ) : todos.length === 0 ? (
-                <div className="py-8 text-center text-xs text-neutral-400">
-                  <CheckCircle2 className="w-6 h-6 mx-auto mb-1 text-emerald-500 opacity-60" />
-                  No targets scheduled for today. Add one above!
-                </div>
-              ) : (
-                todos.map(item => (
-                  <div
-                    key={item.id}
-                    className={`flex items-center justify-between p-2.5 rounded-xl border text-xs transition-all ${
-                      item.completed
-                        ? 'bg-neutral-50 dark:bg-neutral-800/40 border-neutral-200 dark:border-neutral-800 opacity-70'
-                        : 'bg-white dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
-                    }`}
+            {/* Live Progress Bar */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-neutral-700 dark:text-neutral-300">
+                  {plannerFilter === 'today' ? "Today's Target Progress" : "Overall Study Progress"}
+                </span>
+                <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                  {completedPlans} / {totalPlans} Done ({planPercentage}%)
+                </span>
+              </div>
+              <div className="w-full bg-neutral-100 dark:bg-neutral-800 rounded-full h-2 overflow-hidden">
+                <div
+                  className="bg-emerald-600 h-2 rounded-full transition-all duration-300"
+                  style={{ width: `${planPercentage}%` }}
+                />
+              </div>
+            </div>
+
+            {/* "+ Add Task" Toggle Button */}
+            {!showAddForm && (
+              <button
+                type="button"
+                onClick={() => setShowAddForm(true)}
+                className="w-full py-2 px-3 rounded-xl border border-dashed border-neutral-300 dark:border-neutral-700 hover:border-emerald-500 dark:hover:border-emerald-500 text-neutral-600 dark:text-neutral-300 hover:text-emerald-600 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors bg-neutral-50/50 dark:bg-neutral-800/30"
+              >
+                <Plus className="w-3.5 h-3.5 text-emerald-500" />
+                <span>Add Study Task</span>
+              </button>
+            )}
+
+            {/* Expandable Add Task Form */}
+            {showAddForm && (
+              <form onSubmit={handleAddPlan} className="p-3 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/30 dark:bg-emerald-950/20 space-y-2.5 animate-in fade-in duration-150">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 uppercase tracking-wide">
+                    New Study Target
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddForm(false)}
+                    className="p-1 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 rounded"
                   >
-                    <div className="flex items-center gap-2.5 flex-1 min-w-0 mr-2">
-                      <button
-                        onClick={() => toggleTodo(item.id, !item.completed)}
-                        className="focus:outline-none shrink-0"
-                      >
-                        {item.completed ? (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                        ) : (
-                          <Circle className="w-4 h-4 text-neutral-400 hover:text-emerald-500" />
-                        )}
-                      </button>
-                      <div className="min-w-0 flex-1">
-                        <span className={`block truncate ${item.completed ? 'line-through text-neutral-400' : 'text-neutral-800 dark:text-neutral-200'}`}>
-                          {item.text}
-                        </span>
-                        <span className="text-[10px] text-neutral-400">
-                          {item.category}
-                        </span>
-                      </div>
-                    </div>
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
 
+                <input
+                  type="text"
+                  placeholder="Task title (e.g. 40 Ray Optics PYQs, Revise Calvin Cycle)..."
+                  value={taskTitle}
+                  onChange={e => setTaskTitle(e.target.value)}
+                  autoFocus
+                  className="w-full text-xs px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <select
+                    value={taskSubject}
+                    onChange={e => setTaskSubject(e.target.value as any)}
+                    className="text-xs px-2.5 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 focus:outline-none shrink-0"
+                  >
+                    <option value="Physics">Physics</option>
+                    <option value="Chemistry">Chemistry</option>
+                    <option value="Botany">Botany</option>
+                    <option value="Zoology">Zoology</option>
+                    <option value="General">General</option>
+                  </select>
+
+                  <input
+                    type="text"
+                    placeholder="Time/Duration (e.g. 2 hrs or 09:00 AM - 11:00 AM)"
+                    value={taskTime}
+                    onChange={e => setTaskTime(e.target.value)}
+                    className="flex-1 text-xs px-2.5 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 focus:outline-none"
+                  />
+
+                  <div className="flex items-center gap-1.5 justify-end">
                     <button
-                      onClick={() => deleteTodo(item.id)}
-                      className="p-1 text-neutral-400 hover:text-red-500 transition-colors"
+                      type="button"
+                      onClick={() => setShowAddForm(false)}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isAddingPlan || !taskTitle.trim()}
+                      className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold shadow-xs transition-colors shrink-0 flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add</span>
                     </button>
                   </div>
-                ))
+                </div>
+              </form>
+            )}
+
+            {/* Task List Items */}
+            <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+              {isLoadingPlans ? (
+                <div className="space-y-2">
+                  {[1, 2, 3].map(n => (
+                    <div key={n} className="h-12 rounded-xl bg-neutral-100 dark:bg-neutral-800 animate-pulse" />
+                  ))}
+                </div>
+              ) : displayedPlans.length === 0 ? (
+                <div className="py-8 text-center text-xs text-neutral-400 space-y-2">
+                  <CheckCircle2 className="w-7 h-7 mx-auto text-emerald-500/70" />
+                  <p className="font-semibold text-neutral-600 dark:text-neutral-300">
+                    {plannerFilter === 'today' ? "No tasks scheduled for today." : "No study plans found."}
+                  </p>
+                  <p className="text-[11px] text-neutral-400">
+                    Set a focused target above to maintain your NEET study momentum!
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddForm(true)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 font-semibold text-xs hover:bg-emerald-200 transition-colors"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Create Today's First Target</span>
+                  </button>
+                </div>
+              ) : (
+                displayedPlans.map(item => {
+                  const isEditing = editingTaskId === item.id;
+
+                  if (isEditing) {
+                    return (
+                      <div
+                        key={item.id}
+                        className="p-3 rounded-xl border border-purple-300 dark:border-purple-800 bg-purple-50/40 dark:bg-purple-950/30 space-y-2 text-xs animate-in fade-in duration-100"
+                      >
+                        <input
+                          type="text"
+                          value={editTitle}
+                          onChange={e => setEditTitle(e.target.value)}
+                          className="w-full text-xs px-2.5 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
+                        />
+                        <div className="flex gap-2 items-center">
+                          <select
+                            value={editSubject}
+                            onChange={e => setEditSubject(e.target.value as any)}
+                            className="text-xs px-2 py-1 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-none"
+                          >
+                            <option value="Physics">Physics</option>
+                            <option value="Chemistry">Chemistry</option>
+                            <option value="Botany">Botany</option>
+                            <option value="Zoology">Zoology</option>
+                            <option value="General">General</option>
+                          </select>
+                          <input
+                            type="text"
+                            placeholder="Time / Duration"
+                            value={editTime}
+                            onChange={e => setEditTime(e.target.value)}
+                            className="flex-1 text-xs px-2 py-1 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleSaveEdit(item.id)}
+                            title="Save changes"
+                            className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleCancelEdit}
+                            title="Cancel edit"
+                            className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div
+                      key={item.id}
+                      className={`flex items-center justify-between p-2.5 rounded-xl border text-xs transition-all group ${
+                        item.is_completed
+                          ? 'bg-neutral-50 dark:bg-neutral-800/40 border-neutral-200 dark:border-neutral-800 opacity-60'
+                          : 'bg-white dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700 hover:border-neutral-300 dark:hover:border-neutral-600 shadow-2xs'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 flex-1 min-w-0 mr-2">
+                        {/* Checkbox button */}
+                        <button
+                          type="button"
+                          onClick={() => handleToggleComplete(item)}
+                          title={item.is_completed ? "Mark incomplete" : "Mark completed"}
+                          className="focus:outline-none shrink-0"
+                        >
+                          {item.is_completed ? (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                          ) : (
+                            <Circle className="w-4 h-4 text-neutral-400 hover:text-emerald-500 transition-colors" />
+                          )}
+                        </button>
+
+                        {/* Title and metadata */}
+                        <div className="min-w-0 flex-1">
+                          <span className={`block truncate ${item.is_completed ? 'line-through text-neutral-400 dark:text-neutral-500' : 'text-neutral-800 dark:text-neutral-200 font-medium'}`}>
+                            {item.title}
+                          </span>
+
+                          <div className="flex items-center gap-1.5 mt-0.5">
+                            {/* Subject badge */}
+                            <span className={`text-[9px] px-1.5 py-0.2 rounded border font-semibold ${getSubjectBadgeStyle(item.subject)}`}>
+                              {item.subject}
+                            </span>
+
+                            {/* Target time */}
+                            {item.target_time && (
+                              <span className="text-[10px] text-neutral-400 flex items-center gap-1">
+                                <Clock className="w-2.5 h-2.5" />
+                                {item.target_time}
+                              </span>
+                            )}
+
+                            {/* Date badge if in all view */}
+                            {plannerFilter === 'all' && item.plan_date && (
+                              <span className="text-[9px] text-neutral-400 font-mono">
+                                &bull; {item.plan_date}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Action buttons (Edit & Delete) */}
+                      <div className="flex items-center gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
+                        <button
+                          type="button"
+                          onClick={() => handleStartEdit(item)}
+                          title="Edit task"
+                          className="p-1 text-neutral-400 hover:text-purple-600 dark:hover:text-purple-400 hover:bg-neutral-100 dark:hover:bg-neutral-700 rounded-md transition-colors"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTask(item.id)}
+                          title="Delete task"
+                          className="p-1 text-neutral-400 hover:text-red-500 hover:bg-neutral-100 dark:hover:bg-neutral-700 rounded-md transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
               )}
             </div>
           </div>

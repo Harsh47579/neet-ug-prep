@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { Profile, UserRole, StudyTarget } from '@/types/database';
+import { Profile, UserRole, StudyTarget, StudyPlan, StudyPlanSubject } from '@/types/database';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase/client';
 
 interface AuthContextType {
@@ -13,7 +13,15 @@ interface AuthContextType {
   toggleTheme: () => void;
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
-  // Real Supabase ToDos CRUD
+  // Real Study Plans CRUD (Supabase study_plans table)
+  studyPlans: StudyPlan[];
+  isLoadingPlans: boolean;
+  addStudyPlan: (title: string, subject: StudyPlanSubject, target_time?: string, plan_date?: string) => Promise<StudyPlan | null>;
+  toggleStudyPlan: (id: string, is_completed: boolean) => Promise<void>;
+  updateStudyPlan: (id: string, updates: Partial<StudyPlan>) => Promise<void>;
+  deleteStudyPlan: (id: string) => Promise<void>;
+  fetchStudyPlans: (userId: string, dateFilter?: string) => Promise<void>;
+  // Backwards compatibility ToDos CRUD
   todos: StudyTarget[];
   isLoadingTodos: boolean;
   addTodo: (text: string, category: StudyTarget['category']) => Promise<void>;
@@ -29,6 +37,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [role, setRole] = useState<UserRole | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
+
+  // Real Study Plans state (Supabase study_plans table)
+  const [studyPlans, setStudyPlans] = useState<StudyPlan[]>([]);
+  const [isLoadingPlans, setIsLoadingPlans] = useState<boolean>(false);
 
   // Real Todos state
   const [todos, setTodos] = useState<StudyTarget[]>([]);
@@ -142,125 +154,161 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // Fetch real To-Dos from Supabase
-  const fetchTodos = async (userId: string) => {
-    setIsLoadingTodos(true);
-    if (isSupabaseConfigured && supabase) {
-      try {
-        const { data, error } = await supabase
-          .from('todos')
-          .select('*')
-          .eq('user_id', userId)
-          .order('created_at', { ascending: false });
-
-        if (!error && data) {
-          setTodos(data as StudyTarget[]);
-          setIsLoadingTodos(false);
-          return;
-        }
-      } catch (e) {
-        console.warn('Failed to load todos from Supabase:', e);
+  // Fetch Study Plans from API / Supabase
+  const fetchStudyPlans = async (userId: string, dateFilter: string = 'today') => {
+    setIsLoadingPlans(true);
+    try {
+      const res = await fetch(`/api/study-plans?userId=${encodeURIComponent(userId)}&date=${encodeURIComponent(dateFilter)}`);
+      const json = await res.json();
+      if (json.success && Array.isArray(json.plans)) {
+        setStudyPlans(json.plans);
+        // Also sync backwards-compatible todos
+        setTodos(json.plans.map((p: StudyPlan) => ({
+          id: p.id,
+          user_id: p.user_id,
+          text: p.title,
+          category: p.subject,
+          completed: p.is_completed,
+          target_date: p.plan_date,
+          created_at: p.created_at || new Date().toISOString(),
+        })));
+        setIsLoadingPlans(false);
+        return;
       }
+    } catch (e) {
+      console.warn('Failed to load study plans from API:', e);
     }
 
-    // Fallback to local storage (never fake dummy arrays)
-    const stored = localStorage.getItem(`neet_todos_${userId}`);
+    // Local fallback
+    const stored = localStorage.getItem(`neet_study_plans_${userId}`);
     if (stored) {
       try {
-        setTodos(JSON.parse(stored));
-      } catch (e) {
-        setTodos([]);
+        const parsed: StudyPlan[] = JSON.parse(stored);
+        setStudyPlans(parsed);
+      } catch {
+        setStudyPlans([]);
       }
-    } else {
-      setTodos([]);
     }
-    setIsLoadingTodos(false);
+    setIsLoadingPlans(false);
+  };
+
+  // Add Study Plan
+  const addStudyPlan = async (
+    title: string,
+    subject: StudyPlanSubject = 'General',
+    target_time?: string,
+    plan_date?: string
+  ): Promise<StudyPlan | null> => {
+    if (!user) return null;
+    const todayStr = new Date().toISOString().split('T')[0];
+    const tempPlan: StudyPlan = {
+      id: 'plan-' + Date.now(),
+      user_id: user.id,
+      title: title.trim(),
+      subject,
+      target_time: target_time?.trim() || null,
+      plan_date: plan_date || todayStr,
+      is_completed: false,
+      created_at: new Date().toISOString(),
+    };
+
+    // Optimistic UI update
+    setStudyPlans(prev => [tempPlan, ...prev]);
+
+    try {
+      const res = await fetch('/api/study-plans', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_id: user.id,
+          title: tempPlan.title,
+          subject: tempPlan.subject,
+          target_time: tempPlan.target_time,
+          plan_date: tempPlan.plan_date,
+        }),
+      });
+      const json = await res.json();
+      if (json.success && json.plan) {
+        setStudyPlans(prev => prev.map(p => (p.id === tempPlan.id ? json.plan : p)));
+        return json.plan;
+      }
+    } catch (e) {
+      console.error('Failed to create study plan:', e);
+    }
+
+    // Save to local storage
+    const current = [tempPlan, ...studyPlans];
+    localStorage.setItem(`neet_study_plans_${user.id}`, JSON.stringify(current));
+    return tempPlan;
+  };
+
+  // Toggle Study Plan Completion
+  const toggleStudyPlan = async (id: string, is_completed: boolean) => {
+    if (!user) return;
+    setStudyPlans(prev => prev.map(p => (p.id === id ? { ...p, is_completed } : p)));
+
+    try {
+      await fetch('/api/study-plans', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, user_id: user.id, is_completed }),
+      });
+    } catch (e) {
+      console.error('Failed to update study plan:', e);
+    }
+  };
+
+  // Update Study Plan Details
+  const updateStudyPlan = async (id: string, updates: Partial<StudyPlan>) => {
+    if (!user) return;
+    setStudyPlans(prev => prev.map(p => (p.id === id ? { ...p, ...updates } : p)));
+
+    try {
+      await fetch('/api/study-plans', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, user_id: user.id, ...updates }),
+      });
+    } catch (e) {
+      console.error('Failed to update study plan:', e);
+    }
+  };
+
+  // Delete Study Plan
+  const deleteStudyPlan = async (id: string) => {
+    if (!user) return;
+    setStudyPlans(prev => prev.filter(p => p.id !== id));
+
+    try {
+      await fetch(`/api/study-plans?id=${encodeURIComponent(id)}&userId=${encodeURIComponent(user.id)}`, {
+        method: 'DELETE',
+      });
+    } catch (e) {
+      console.error('Failed to delete study plan:', e);
+    }
+  };
+
+  // Backwards compatibility wrappers
+  const fetchTodos = async (userId: string) => {
+    await fetchStudyPlans(userId, 'today');
   };
 
   const refreshTodos = async () => {
     if (user) {
-      await fetchTodos(user.id);
+      await fetchStudyPlans(user.id, 'today');
     }
   };
 
-  // Add Real To-Do
   const addTodo = async (text: string, category: StudyTarget['category']) => {
-    if (!user) return;
-    const newTarget: StudyTarget = {
-      id: 'td-' + Date.now(),
-      user_id: user.id,
-      text: text.trim(),
-      category,
-      completed: false,
-      target_date: new Date().toISOString().split('T')[0],
-      created_at: new Date().toISOString(),
-    };
-
-    setTodos(prev => [newTarget, ...prev]);
-
-    if (isSupabaseConfigured && supabase) {
-      try {
-        const { data, error } = await supabase
-          .from('todos')
-          .insert({
-            user_id: user.id,
-            text: newTarget.text,
-            category: newTarget.category,
-            completed: false,
-            target_date: newTarget.target_date,
-          })
-          .select()
-          .single();
-
-        if (!error && data) {
-          setTodos(prev => prev.map(t => (t.id === newTarget.id ? (data as StudyTarget) : t)));
-        }
-      } catch (e) {
-        console.error('Supabase todo insert error:', e);
-      }
-    } else {
-      localStorage.setItem(`neet_todos_${user.id}`, JSON.stringify([newTarget, ...todos]));
-    }
+    await addStudyPlan(text, category as StudyPlanSubject);
   };
 
-  // Toggle Real To-Do
   const toggleTodo = async (id: string, completed: boolean) => {
-    if (!user) return;
-    setTodos(prev => prev.map(t => (t.id === id ? { ...t, completed } : t)));
-
-    if (isSupabaseConfigured && supabase) {
-      try {
-        await supabase
-          .from('todos')
-          .update({ completed })
-          .eq('id', id);
-      } catch (e) {
-        console.error('Supabase todo update error:', e);
-      }
-    } else {
-      const updated = todos.map(t => (t.id === id ? { ...t, completed } : t));
-      localStorage.setItem(`neet_todos_${user.id}`, JSON.stringify(updated));
-    }
+    await toggleStudyPlan(id, completed);
   };
 
-  // Delete Real To-Do
   const deleteTodo = async (id: string) => {
-    if (!user) return;
-    setTodos(prev => prev.filter(t => t.id !== id));
-
-    if (isSupabaseConfigured && supabase) {
-      try {
-        await supabase
-          .from('todos')
-          .delete()
-          .eq('id', id);
-      } catch (e) {
-        console.error('Supabase todo delete error:', e);
-      }
-    } else {
-      const updated = todos.filter(t => t.id !== id);
-      localStorage.setItem(`neet_todos_${user.id}`, JSON.stringify(updated));
-    }
+    await deleteStudyPlan(id);
   };
 
   // Login with Supabase Auth
@@ -346,6 +394,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     setRole(null);
     setTodos([]);
+    setStudyPlans([]);
   };
 
   return (
@@ -365,6 +414,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         toggleTodo,
         deleteTodo,
         refreshTodos,
+        studyPlans,
+        isLoadingPlans,
+        addStudyPlan,
+        toggleStudyPlan,
+        updateStudyPlan,
+        deleteStudyPlan,
+        fetchStudyPlans,
       }}
     >
       {children}
